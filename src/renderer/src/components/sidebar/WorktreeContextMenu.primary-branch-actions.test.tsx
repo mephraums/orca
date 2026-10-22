@@ -8,10 +8,18 @@ import type { BranchReturnState } from '../../../../shared/branch-return-state'
 
 const getRuntimeGitBranchReturnState = vi.fn()
 
-vi.mock('@/runtime/runtime-git-client', () => ({
+vi.mock('@/runtime/runtime-git-sync-client', () => ({
   getRuntimeGitBranchReturnState: (...args: unknown[]) => getRuntimeGitBranchReturnState(...args),
   checkoutRuntimeGitBranch: vi.fn(),
   deleteRuntimeGitBranch: vi.fn()
+}))
+vi.mock('@/runtime/runtime-git-branch-cleanup-client', () => ({
+  getRuntimeGitBranchReturnState: (...args: unknown[]) => getRuntimeGitBranchReturnState(...args),
+  checkoutRuntimeGitBranch: vi.fn(),
+  deleteRuntimeGitBranch: vi.fn()
+}))
+vi.mock('@/components/sidebar/use-workspace-git-target', () => ({
+  useWorkspaceGitTarget: () => ({ kind: 'local' })
 }))
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -36,6 +44,7 @@ vi.mock('@/store', () => ({
         tabsByWorktree: {},
         ptyIdsByTabId: {},
         browserTabsByWorktree: {},
+        unifiedTabsByWorktree: {},
         settings: { activeRuntimeEnvironmentId: null }
       }),
     { getState: () => ({ activeWorktreeId: null }) }

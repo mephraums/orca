@@ -4,9 +4,13 @@ const fetchRuntimeGit = vi.fn().mockResolvedValue(undefined)
 const getRuntimeGitUpstreamStatus = vi.fn()
 const setUpstreamStatus = vi.fn()
 
-vi.mock('@/runtime/runtime-git-client', () => ({
+vi.mock('@/runtime/runtime-git-sync-client', () => ({
   fetchRuntimeGit: (...args: unknown[]) => fetchRuntimeGit(...args),
   getRuntimeGitUpstreamStatus: (...args: unknown[]) => getRuntimeGitUpstreamStatus(...args)
+}))
+
+vi.mock('@/store/slices/editor/actions/git-operation-target', () => ({
+  tryResolveGitOperationTarget: () => ({ kind: 'local' })
 }))
 
 let storeState: Record<string, unknown> = {}

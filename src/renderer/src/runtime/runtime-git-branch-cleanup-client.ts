@@ -1,12 +1,12 @@
 import type { BranchReturnState } from '../../../shared/branch-return-state'
 import { resolveLocalWorktreePath, type RuntimeGitContext } from './runtime-git-client-context'
-import { callRuntimeRpc, getActiveRuntimeTarget } from './runtime-rpc-client'
+import { callRuntimeRpc } from './runtime-rpc-client'
 import { toRuntimeWorktreeSelector } from './runtime-worktree-selector'
 
 export async function getRuntimeGitBranchReturnState(
   context: RuntimeGitContext
 ): Promise<BranchReturnState> {
-  const target = getActiveRuntimeTarget(context.settings)
+  const target = context.target
   if (target.kind === 'local' || !context.worktreeId) {
     return window.api.git.branchReturnState({
       worktreePath: resolveLocalWorktreePath(context),
@@ -25,7 +25,7 @@ export async function checkoutRuntimeGitBranch(
   context: RuntimeGitContext,
   branch: string
 ): Promise<void> {
-  const target = getActiveRuntimeTarget(context.settings)
+  const target = context.target
   if (target.kind === 'local' || !context.worktreeId) {
     await window.api.git.checkoutBranch({
       worktreePath: resolveLocalWorktreePath(context),
@@ -48,7 +48,7 @@ export async function deleteRuntimeGitBranch(
   options: { force?: boolean } = {}
 ): Promise<void> {
   const force = options.force ?? false
-  const target = getActiveRuntimeTarget(context.settings)
+  const target = context.target
   if (target.kind === 'local' || !context.worktreeId) {
     await window.api.git.deleteBranch({
       worktreePath: resolveLocalWorktreePath(context),

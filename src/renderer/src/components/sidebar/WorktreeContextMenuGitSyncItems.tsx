@@ -4,22 +4,16 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdow
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAppStore } from '@/store'
 import { translate } from '@/i18n/i18n'
-import type { Repo } from '../../../../shared/repo-types'
-import type { Worktree } from '../../../../shared/worktree/types'
+import type { WorktreeContextMenuModel } from './use-worktree-context-menu-model'
 import { isGitRepoKind } from '../../../../shared/repo-kind'
 
 // Why (personal fork): act on the background-fetched ahead/behind counts straight from the card.
 export function WorktreeContextMenuGitSyncItems({
-  worktree,
-  repo,
-  folderWorkspaceId,
-  isDeleting
+  model
 }: {
-  worktree: Worktree
-  repo: Repo | null | undefined
-  folderWorkspaceId: string | null | undefined
-  isDeleting: boolean
+  model: Pick<WorktreeContextMenuModel, 'worktree' | 'repo' | 'folderWorkspaceId' | 'isDeleting'>
 }) {
+  const { worktree, repo, folderWorkspaceId, isDeleting } = model
   const pullBranch = useAppStore((s) => s.pullBranch)
   const fetchBranch = useAppStore((s) => s.fetchBranch)
   // Why: only mounted while the menu is open, so this subscription can't churn closed rows.

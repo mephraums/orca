@@ -1,9 +1,12 @@
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { checkoutRuntimeGitBranch, deleteRuntimeGitBranch } from '@/runtime/runtime-git-client'
-import { useAppStore } from '@/store'
+import {
+  checkoutRuntimeGitBranch,
+  deleteRuntimeGitBranch
+} from '@/runtime/runtime-git-branch-cleanup-client'
 import { translate } from '@/i18n/i18n'
 import { usePrimaryWorkspaceBranchState } from './use-primary-workspace-branch-state'
+import { useWorkspaceGitTarget } from './use-workspace-git-target'
 import {
   describeDeleteBranchAndReturn,
   describeForceDeleteNote,
@@ -38,7 +41,7 @@ export function usePrimaryWorkspaceBranchCleanup(args: {
   connectionId?: string | null
   revalidateUnmergedWithFetch?: boolean
 }): PrimaryWorkspaceBranchCleanup {
-  const settings = useAppStore((s) => s.settings)
+  const target = useWorkspaceGitTarget(args.worktreeId)
   const [running, setRunning] = useState(false)
   const { state, loadFailed, reload } = usePrimaryWorkspaceBranchState(args)
   const actions = useMemo(
@@ -47,12 +50,12 @@ export function usePrimaryWorkspaceBranchCleanup(args: {
   )
   const context = useMemo(
     () => ({
-      settings,
+      target: target ?? { kind: 'local' as const },
       worktreeId: args.worktreeId,
       worktreePath: args.worktreePath,
       ...(args.connectionId ? { connectionId: args.connectionId } : {})
     }),
-    [settings, args.worktreeId, args.worktreePath, args.connectionId]
+    [target, args.worktreeId, args.worktreePath, args.connectionId]
   )
 
   const returnToDefault = useCallback(() => {

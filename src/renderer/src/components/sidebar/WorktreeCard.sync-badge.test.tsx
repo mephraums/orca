@@ -19,29 +19,31 @@ let remoteStatusesByWorktree: Record<string, GitUpstreamStatus> = {}
 const WORKTREE_CARD_IMPORT_TIMEOUT_MS = 15_000
 
 vi.mock('@/store', () => ({
-  useAppStore: (selector: (state: unknown) => unknown) =>
-    selector({
-      deleteStateByWorktreeId: {},
-      fetchHostedReviewForBranch,
-      fetchIssue,
-      fetchLinearIssue,
-      gitConflictOperationByWorktree: {},
-      hostedReviewCache: {},
-      issueCache: {},
-      linearIssueCache: {},
-      openModal,
-      projectGroups: [],
-      remoteBranchConflictByWorktreeId: {},
-      remoteStatusesByWorktree,
-      settings,
-      sshConnectionStates: new Map(),
-      sshTargetLabels: new Map(),
-      updateWorktreeMeta,
-      workspacePortScan: null,
-      worktreeCardProperties
-    })
+  useAppStore: Object.assign(
+    (selector: (state: unknown) => unknown) => selector(buildStoreState()),
+    { getState: () => buildStoreState() }
+  )
 }))
-
+const buildStoreState = (): Record<string, unknown> => ({
+  deleteStateByWorktreeId: {},
+  fetchHostedReviewForBranch,
+  fetchIssue,
+  fetchLinearIssue,
+  gitConflictOperationByWorktree: {},
+  hostedReviewCache: {},
+  issueCache: {},
+  linearIssueCache: {},
+  openModal,
+  projectGroups: [],
+  remoteBranchConflictByWorktreeId: {},
+  remoteStatusesByWorktree,
+  settings,
+  sshConnectionStates: new Map(),
+  sshTargetLabels: new Map(),
+  updateWorktreeMeta,
+  workspacePortScan: null,
+  worktreeCardProperties
+})
 vi.mock('@/lib/worktree-activation', () => ({
   activateAndRevealWorktree: vi.fn()
 }))

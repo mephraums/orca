@@ -1,10 +1,11 @@
 import { ipcMain } from 'electron'
 import type { BranchReturnState } from '../../../shared/branch-return-state'
 import { getBranchReturnStateViaExec } from '../../git/branch-return-state'
-import { assertValidBranchName, checkoutBranch, deleteLocalBranch } from '../../git/checkout'
+import { checkoutBranch, deleteLocalBranch } from '../../git/checkout'
 import { gitOptionsForWorktree } from '../../git/git-runtime-options'
 import { gitExecFileAsync } from '../../git/runner'
-import { getSshGitProvider } from '../../providers/ssh-git-dispatch'
+import { requireReachableGitRoute } from '../../providers/execution-host-provider-dispatch'
+import { getConnectionExecutionHostId } from '../../../shared/execution-host'
 import { resolveRegisteredWorktreePath } from '../registered-worktree-roots-cache'
 import { getLocalGitOptionsForRegisteredWorktree } from '../local-worktree-runtime-options'
 import type { FilesystemHandlerContext } from './filesystem-handler-context'
@@ -21,13 +22,7 @@ export function registerFilesystemGitBranchCleanupHandlers(
       _event,
       args: { worktreePath: string; connectionId?: string }
     ): Promise<BranchReturnState> => {
-      if (args.connectionId) {
-        const provider = getSshGitProvider(args.connectionId)
-        if (!provider) {
-          throw new Error(`No git provider for connection "${args.connectionId}"`)
-        }
-        return getBranchReturnStateViaExec((argv) => provider.exec(argv, args.worktreePath))
-      }
+      requireReachableGitRoute(getConnectionExecutionHostId(args.connectionId))
       const worktreePath = await resolveRegisteredWorktreePath(args.worktreePath, store)
       const gitOptions = getLocalGitOptionsForRegisteredWorktree(
         store,
@@ -46,13 +41,7 @@ export function registerFilesystemGitBranchCleanupHandlers(
       _event,
       args: { worktreePath: string; branch: string; connectionId?: string }
     ): Promise<void> => {
-      if (args.connectionId) {
-        const provider = getSshGitProvider(args.connectionId)
-        if (!provider) {
-          throw new Error(`No git provider for connection "${args.connectionId}"`)
-        }
-        return provider.checkoutBranch(args.worktreePath, args.branch)
-      }
+      requireReachableGitRoute(getConnectionExecutionHostId(args.connectionId))
       const worktreePath = await resolveRegisteredWorktreePath(args.worktreePath, store)
       const gitOptions = getLocalGitOptionsForRegisteredWorktree(
         store,
@@ -69,16 +58,7 @@ export function registerFilesystemGitBranchCleanupHandlers(
       _event,
       args: { worktreePath: string; branch: string; connectionId?: string; force?: boolean }
     ): Promise<void> => {
-      if (args.connectionId) {
-        const provider = getSshGitProvider(args.connectionId)
-        if (!provider) {
-          throw new Error(`No git provider for connection "${args.connectionId}"`)
-        }
-        // Why: `-d` refuses unmerged branches, matching the local path's safety.
-        assertValidBranchName(args.branch)
-        await provider.exec(['branch', args.force ? '-D' : '-d', args.branch], args.worktreePath)
-        return
-      }
+      requireReachableGitRoute(getConnectionExecutionHostId(args.connectionId))
       const worktreePath = await resolveRegisteredWorktreePath(args.worktreePath, store)
       const gitOptions = getLocalGitOptionsForRegisteredWorktree(
         store,

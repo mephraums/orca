@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchRuntimeGit, getRuntimeGitBranchReturnState } from '@/runtime/runtime-git-client'
-import { useAppStore } from '@/store'
+import { fetchRuntimeGit } from '@/runtime/runtime-git-sync-client'
+import { getRuntimeGitBranchReturnState } from '@/runtime/runtime-git-branch-cleanup-client'
+import { useWorkspaceGitTarget } from './use-workspace-git-target'
 import type { BranchReturnState } from '../../../../shared/branch-return-state'
 
 /**
@@ -21,7 +22,7 @@ export function usePrimaryWorkspaceBranchState(args: {
   revalidateUnmergedWithFetch?: boolean
 }): { state: BranchReturnState | null; loadFailed: boolean; reload: () => void } {
   const { enabled, worktreeId, worktreePath, connectionId, revalidateUnmergedWithFetch } = args
-  const settings = useAppStore((s) => s.settings)
+  const target = useWorkspaceGitTarget(worktreeId)
   const [state, setState] = useState<BranchReturnState | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
@@ -32,12 +33,12 @@ export function usePrimaryWorkspaceBranchState(args: {
   const reload = useCallback(() => setReloadToken((token) => token + 1), [])
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !target) {
       return
     }
     let cancelled = false
     const context = {
-      settings,
+      target,
       worktreeId,
       worktreePath,
       ...(connectionId ? { connectionId } : {})
@@ -86,7 +87,7 @@ export function usePrimaryWorkspaceBranchState(args: {
     }
   }, [
     enabled,
-    settings,
+    target,
     worktreeId,
     worktreePath,
     connectionId,

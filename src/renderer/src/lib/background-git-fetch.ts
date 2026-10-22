@@ -1,4 +1,5 @@
-import { fetchRuntimeGit, getRuntimeGitUpstreamStatus } from '@/runtime/runtime-git-client'
+import { fetchRuntimeGit, getRuntimeGitUpstreamStatus } from '@/runtime/runtime-git-sync-client'
+import { tryResolveGitOperationTarget } from '@/store/slices/editor/actions/git-operation-target'
 import { useAppStore } from '@/store'
 import {
   backgroundGitFetchIntervalMs,
@@ -38,13 +39,13 @@ function isRepoReachable(
  */
 async function refreshRepo(repo: Repo, worktrees: Worktree[]): Promise<void> {
   const state = useAppStore.getState()
-  const settings = state.settings
   const primary = worktrees.find((worktree) => worktree.isMainWorktree) ?? worktrees[0]
-  if (!primary) {
+  const target = primary ? tryResolveGitOperationTarget(state, primary.id) : null
+  if (!primary || !target) {
     return
   }
   const context = {
-    settings,
+    target,
     worktreeId: primary.id,
     worktreePath: primary.path,
     ...(repo.connectionId ? { connectionId: repo.connectionId } : {})
@@ -57,7 +58,7 @@ async function refreshRepo(repo: Repo, worktrees: Worktree[]): Promise<void> {
   for (const worktree of worktrees) {
     try {
       const status = await getRuntimeGitUpstreamStatus({
-        settings,
+        target,
         worktreeId: worktree.id,
         worktreePath: worktree.path,
         ...(repo.connectionId ? { connectionId: repo.connectionId } : {})

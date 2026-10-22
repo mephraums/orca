@@ -14,11 +14,20 @@ const checkoutRuntimeGitBranch = vi.fn().mockResolvedValue(undefined)
 const deleteRuntimeGitBranch = vi.fn().mockResolvedValue(undefined)
 const runWorktreeDelete = vi.fn()
 
-vi.mock('@/runtime/runtime-git-client', () => ({
+vi.mock('@/runtime/runtime-git-sync-client', () => ({
   getRuntimeGitBranchReturnState: (...args: unknown[]) => getRuntimeGitBranchReturnState(...args),
   fetchRuntimeGit: (...args: unknown[]) => fetchRuntimeGit(...args),
   checkoutRuntimeGitBranch: (...args: unknown[]) => checkoutRuntimeGitBranch(...args),
   deleteRuntimeGitBranch: (...args: unknown[]) => deleteRuntimeGitBranch(...args)
+}))
+vi.mock('@/runtime/runtime-git-branch-cleanup-client', () => ({
+  getRuntimeGitBranchReturnState: (...args: unknown[]) => getRuntimeGitBranchReturnState(...args),
+  fetchRuntimeGit: (...args: unknown[]) => fetchRuntimeGit(...args),
+  checkoutRuntimeGitBranch: (...args: unknown[]) => checkoutRuntimeGitBranch(...args),
+  deleteRuntimeGitBranch: (...args: unknown[]) => deleteRuntimeGitBranch(...args)
+}))
+vi.mock('@/components/sidebar/use-workspace-git-target', () => ({
+  useWorkspaceGitTarget: () => ({ kind: 'local' })
 }))
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
