@@ -1,14 +1,17 @@
-import type { MobileRelayServerWorktreeRow } from '../../../shared/mobile-relay-hosts-contract'
+import type { MobileRelayServerWorktreeRow } from '../../../shared/remote-runtime/relay/mobile-relay-hosts-contract'
 import {
   SERVER_FETCH_TIMEOUT_MS,
   SERVER_WORKTREE_LIMIT,
   WorktreePsReplySchema,
   stampServerWorktreeRows
 } from './server-worktree-fetch'
-import type { MobileDesktopRelayHosts } from './mobile-desktop-relay-hosts'
+import type {
+  MobileDesktopRelayHosts,
+  MobileDesktopRelayListing
+} from './mobile-desktop-relay-hosts'
 import type { ServerWorktreeRows } from './mobile-relay-host-catalog'
 import {
-  describeRelayHosts,
+  describeRelayHost,
   relayHostFence,
   type DescribedRelayHost
 } from './mobile-relay-host-descriptions'
@@ -18,17 +21,18 @@ type CachedServerWorktrees = {
   worktrees: MobileRelayServerWorktreeRow[]
 }
 
-/** Each server's rows as the desktop last fetched them for a phone request; nothing runs between. */
+/** Fetch only on phone requests; preserve last-known rows between them. */
 export class OnDemandServerWorktreeRows implements ServerWorktreeRows {
   private readonly cached = new Map<string, CachedServerWorktrees>()
-  // Keyed by server identity, so a poll after a re-pair never joins the old server's fetch.
-  private readonly refreshing = new Map<string, Promise<void>>()
+  // Identity-scoped fetches prevent re-pairing from joining old-server work.
+  private readonly refreshing = new Map<string, Promise<MobileDesktopRelayListing | undefined>>()
 
   constructor(private readonly hosts: MobileDesktopRelayHosts) {}
 
-  // Why lazily, not on retirement: a disconnected server keeps its rows; only a removed one loses them.
-  sync(): void {
-    const configured = new Set(this.hosts.list().environments.map((environment) => environment.id))
+  // Disconnects retain rows; prune only removed servers when syncing.
+  async sync(listing?: MobileDesktopRelayListing): Promise<void> {
+    const resolved = listing ?? (await this.hosts.list())
+    const configured = new Set(resolved.environments.map((environment) => environment.id))
     for (const environmentId of this.cached.keys()) {
       if (!configured.has(environmentId)) {
         this.cached.delete(environmentId)
@@ -36,12 +40,13 @@ export class OnDemandServerWorktreeRows implements ServerWorktreeRows {
     }
   }
 
-  refresh(environmentId: string): Promise<void> {
-    const host = describeRelayHosts(this.hosts).find(
-      (entry) => entry.environmentId === environmentId
-    )
+  async refresh(
+    environmentId: string,
+    describedHost?: DescribedRelayHost
+  ): Promise<MobileDesktopRelayListing | undefined> {
+    const host = describedHost ?? describeRelayHost(await this.hosts.list(), environmentId)
     if (!host) {
-      return Promise.resolve()
+      return undefined
     }
     const key = `${host.environmentId}\0${relayHostFence(host.identity)}`
     const inFlight = this.refreshing.get(key)
@@ -58,30 +63,40 @@ export class OnDemandServerWorktreeRows implements ServerWorktreeRows {
     return cached && cached.fence === fence ? cached.worktrees : null
   }
 
-  private async fetchAsDesktop(host: DescribedRelayHost): Promise<void> {
+  private async fetchAsDesktop(
+    host: DescribedRelayHost
+  ): Promise<MobileDesktopRelayListing | undefined> {
     try {
       const response = await this.hosts.call(
         host,
         'worktree.ps',
         { limit: SERVER_WORKTREE_LIMIT, supportsWorktreeVisibilitySourceDefaults: true },
-        // Why the transport bound too: it ends the hung call, so the next poll fetches afresh instead of joining it.
+        // Bound the transport too, so the next poll cannot join an indefinitely hung call.
         { timeoutMs: SERVER_FETCH_TIMEOUT_MS, expected: host.identity }
       )
       const reply = response.ok ? WorktreePsReplySchema.safeParse(response.result) : null
-      // Why: a removed server's late answer must not outlive it.
+      if (!reply?.success) {
+        return undefined
+      }
+      const postListing = await this.hosts.list()
+      // Removed servers must not repopulate rows with late replies.
       if (
-        !reply?.success ||
-        !this.hosts.list().environments.some((entry) => entry.id === host.environmentId)
+        !postListing.environments.some(
+          (entry) =>
+            entry.id === host.environmentId &&
+            relayHostFence(entry) === relayHostFence(host.identity)
+        )
       ) {
-        return
+        return postListing
       }
       this.cached.set(host.environmentId, {
-        // Why the identity taken before the fetch: the call's own check cannot see a re-pair after dispatch.
+        // Capture identity before dispatch; transport checks cannot see later re-pairing.
         fence: relayHostFence(host.identity),
         worktrees: stampServerWorktreeRows(host.environmentId, reply.data.worktrees)
       })
+      return postListing
     } catch {
-      // An unreachable server keeps its last rows.
+      return undefined
     }
   }
 }

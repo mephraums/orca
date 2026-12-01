@@ -1,11 +1,11 @@
 import { useAppStore } from '@/store'
 import { resolvePrWorkspacePromptTemplate } from '../../../shared/pr-workspace-prompt'
-import type { GlobalSettings } from '../../../shared/global-settings-types'
-import type { Repo } from '../../../shared/repo-types'
+import type { ForkGlobalSettings } from '../../../shared/fork-global-settings-types'
+import type { Repo } from '../../../shared/repository/repo-types'
 
 /** Effective PR prefill template: per-repo override first, then the global default. */
 export function getPrWorkspacePromptTemplate(args: {
-  settings?: Pick<GlobalSettings, 'prWorkspacePromptTemplate'> | null
+  settings?: Pick<ForkGlobalSettings, 'prWorkspacePromptTemplate'> | null
   repo?: Pick<Repo, 'prWorkspacePromptTemplate'> | null
 }): string {
   return resolvePrWorkspacePromptTemplate({

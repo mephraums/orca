@@ -1,4 +1,4 @@
-import type { GitUpstreamStatus } from './git-status-types'
+import type { GitUpstreamStatus } from './git/status/git-status-types'
 
 export type WorkspaceSyncIndicator = {
   ahead: number

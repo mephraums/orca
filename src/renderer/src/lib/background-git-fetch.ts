@@ -1,12 +1,16 @@
-import { fetchRuntimeGit, getRuntimeGitUpstreamStatus } from '@/runtime/runtime-git-sync-client'
-import { tryResolveGitOperationTarget } from '@/store/slices/editor/actions/git-operation-target'
+import {
+  fetchRuntimeGit,
+  getRuntimeGitUpstreamStatus
+} from '@/runtime/source-control/git/runtime-git-sync-client'
+import { tryResolveGitOperationTarget } from '@/store/slices/editor/git/git-operation-target'
 import { useAppStore } from '@/store'
 import {
   backgroundGitFetchIntervalMs,
   resolveBackgroundGitFetchSettings,
   shouldFetchRepoNow
 } from '../../../shared/background-git-fetch-schedule'
-import type { Repo } from '../../../shared/repo-types'
+import type { Repo } from '../../../shared/repository/repo-types'
+import { isGitRepoKind } from '../../../shared/repository/repo-kind'
 import type { Worktree } from '../../../shared/worktree/types'
 
 /** Last attempt per repo id, successful or not, so failures back off too. */
@@ -57,12 +61,16 @@ async function refreshRepo(repo: Repo, worktrees: Worktree[]): Promise<void> {
   // concurrent git processes against the same object store on every tick.
   for (const worktree of worktrees) {
     try {
-      const status = await getRuntimeGitUpstreamStatus({
-        target,
-        worktreeId: worktree.id,
-        worktreePath: worktree.path,
-        ...(repo.connectionId ? { connectionId: repo.connectionId } : {})
-      })
+      const status = await getRuntimeGitUpstreamStatus(
+        {
+          target,
+          worktreeId: worktree.id,
+          worktreePath: worktree.path,
+          ...(repo.connectionId ? { connectionId: repo.connectionId } : {})
+        },
+        undefined,
+        { background: true }
+      )
       setUpstreamStatus(worktree.id, status)
     } catch {
       // Why: one unreadable workspace must not abandon the rest of the repo.
@@ -94,16 +102,19 @@ export async function runBackgroundGitFetchTick(options: {
     }
   }
 
-  const due = state.repos.filter((repo) =>
-    shouldFetchRepoNow({
-      lastAttemptedAt: lastAttemptByRepoId.get(repo.id) ?? null,
-      now: options.now,
-      intervalMs,
-      isWindowFocused: options.isWindowFocused,
-      isInFlight: inFlightRepoIds.has(repo.id),
-      enabled: settings.enabled,
-      isReachable: isRepoReachable(repo, state.sshConnectionStates)
-    })
+  // Why: folder projects have no remote to fetch from.
+  const due = state.repos.filter(
+    (repo) =>
+      isGitRepoKind(repo) &&
+      shouldFetchRepoNow({
+        lastAttemptedAt: lastAttemptByRepoId.get(repo.id) ?? null,
+        now: options.now,
+        intervalMs,
+        isWindowFocused: options.isWindowFocused,
+        isInFlight: inFlightRepoIds.has(repo.id),
+        enabled: settings.enabled,
+        isReachable: isRepoReachable(repo, state.sshConnectionStates)
+      })
   )
 
   await Promise.all(

@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import type { SshTarget } from '../../../shared/ssh-types'
+import type { SshTarget } from '../../../shared/remote-runtime/ssh/ssh-types'
 import { expandSshConfigIncludes } from './ssh-config-include-expander'
 import { resolveSshConfigHomePath } from './ssh-config-path-expansion'
+import { splitOpenSshArguments } from './ssh-config-arguments'
 
 export type SshConfigHost = {
   host: string
@@ -19,11 +20,7 @@ export type SshConfigHost = {
   proxyJump?: string
 }
 
-/**
- * Parse an OpenSSH config file into structured host entries.
- * Handles Host blocks with single or multiple patterns.
- * Ignores wildcard-only patterns (e.g. "Host *").
- */
+/** Parse concrete OpenSSH Host aliases, including multi-pattern blocks; exclude wildcard-only targets. */
 export function parseSshConfig(content: string): SshConfigHost[] {
   const hosts: SshConfigHost[] = []
   let current: SshConfigHost[] = []
@@ -112,8 +109,7 @@ export function parseSshConfig(content: string): SshConfigHost[] {
         break
       case 'proxycommand':
         for (const host of current) {
-          // Why: OpenSSH treats ProxyCommand as a shell snippet and preserves
-          // the rest of the line, including quotes and `#` characters.
+          // ProxyCommand is a shell snippet; preserve its quotes and # characters.
           host.proxyCommand ??= rawValue.trim()
         }
         break
@@ -137,20 +133,13 @@ export function parseSshConfig(content: string): SshConfigHost[] {
 }
 
 function appendHosts(target: SshConfigHost[], entries: SshConfigHost[]): void {
-  // Why: generated SSH configs can put many concrete aliases on one Host line;
-  // spreading that block into push can exceed JavaScript's argument limit.
+  // Avoid argument-limit failures when generated Host lines contain many aliases.
   for (const entry of entries) {
     target.push(entry)
   }
 }
 
-/**
- * Every `Host` pattern list in a config, plus whether any `Match` block is present.
- *
- * Deliberately raw where {@link parseSshConfig} is not: that one keeps only concrete aliases
- * because it mints importable targets, so a `Host prod.*` or a `Match host prod` route is
- * invisible to it. Answering "does anything in this file claim this alias?" needs those back.
- */
+/** Keep raw patterns and Match presence for alias claims; import parsing intentionally drops routes that cannot become concrete targets. */
 export type SshConfigAliasClaims = {
   hostPatternGroups: string[][]
   hasMatchBlock: boolean
@@ -197,8 +186,7 @@ function parseConfigDirective(line: string): { key: string; rawValue: string } |
 }
 
 function parseScalarConfigValue(input: string): string {
-  // Why: scalar OpenSSH directives strip wrapping quotes and inline comments;
-  // keeping them would turn valid config values into bad hostnames/users/paths.
+  // OpenSSH scalar values discard wrapping quotes and inline comments.
   return splitOpenSshArguments(input)[0] ?? ''
 }
 
@@ -206,65 +194,24 @@ function splitHostPatterns(input: string): string[] {
   return splitOpenSshArguments(input)
 }
 
-function splitOpenSshArguments(input: string): string[] {
-  const args: string[] = []
-  let current = ''
-  let inQuotes = false
-  let escaped = false
-
-  for (const char of input) {
-    if (escaped) {
-      current += char
-      escaped = false
-      continue
-    }
-
-    if (inQuotes && char === '\\') {
-      escaped = true
-      continue
-    }
-
-    if (char === '"') {
-      inQuotes = !inQuotes
-      continue
-    }
-
-    // Why: multi-alias import must not turn OpenSSH inline comments into targets.
-    if (!inQuotes && char === '#') {
-      break
-    }
-
-    if (!inQuotes && /\s/.test(char)) {
-      if (current) {
-        args.push(current)
-        current = ''
-      }
-      continue
-    }
-
-    current += char
-  }
-
-  if (current) {
-    args.push(current)
-  }
-
-  return args
-}
-
 /** Read and parse the user's ~/.ssh/config file. Returns empty array if not found. */
 export function loadUserSshConfig(): SshConfigHost[] {
+  return loadUserSshConfigWithText().hosts
+}
+
+/** The parsed hosts plus the Include-expanded text, which fingerprints the config for `ssh -G` caching. */
+export function loadUserSshConfigWithText(): { hosts: SshConfigHost[]; text: string } {
   const configPath = join(homedir(), '.ssh', 'config')
   if (!existsSync(configPath)) {
-    return []
+    return { hosts: [], text: '' }
   }
 
   try {
-    const content = expandSshConfigIncludes(configPath)
-    return parseSshConfig(content)
+    const text = expandSshConfigIncludes(configPath)
+    return { hosts: parseSshConfig(text), text }
   } catch {
     console.warn(`[ssh] Failed to read SSH config at ${configPath}`)
-    return []
+    return { hosts: [], text: '' }
   }
 }
 

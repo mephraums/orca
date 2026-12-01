@@ -1,8 +1,8 @@
-import { launchWorkItemDirect } from '@/lib/launch-work-item-direct'
-import type { GitHubWorkItem } from '../../../shared/github/work-item-types'
-import type { TuiAgent } from '../../../shared/tui-agent'
-import type { LaunchSource } from '../../../shared/telemetry-events'
-import type { WorkspaceSource as WorkspaceCreateTelemetrySource } from '../../../shared/workspace-source'
+import { launchWorkItemDirect } from '@/lib/workspace/creation/work-item/launch-work-item-direct'
+import type { GitHubWorkItem } from '../../../shared/github/work-items/work-item-types'
+import type { TuiAgent } from '../../../shared/agent-launch/catalog/tui-agent'
+import type { LaunchSource } from '../../../shared/telemetry/schemas/telemetry-property-schemas'
+import type { WorkspaceSource as WorkspaceCreateTelemetrySource } from '../../../shared/workspace/creation/workspace-source'
 
 export type BatchPrWorktreeResult = {
   created: number
@@ -40,7 +40,7 @@ export async function createWorktreesFromPRs({
   // observe the previous worktree, and concurrent agent launches fight over terminal focus.
   for (const item of items) {
     let needsModal = false
-    const ok = await launchWorkItemDirect({
+    const result = await launchWorkItemDirect({
       item: { ...item, repoId },
       repoId,
       launchSource: launchSource ?? 'new_workspace_composer',
@@ -52,7 +52,7 @@ export async function createWorktreesFromPRs({
         needsModal = true
       }
     })
-    if (ok) {
+    if (result === true) {
       created += 1
     } else if (needsModal) {
       blocked += 1

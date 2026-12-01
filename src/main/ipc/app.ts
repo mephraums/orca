@@ -1,54 +1,55 @@
+import { getSystemLanguageDetection } from '../i18n/system-language'
+import { setMainUiLanguage } from '../i18n/main-i18n'
+import { rebuildAppMenu } from '../menu/register-app-menu'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { is } from '@electron-toolkit/utils'
-import type { AppIdentity } from '../../shared/app-identity'
-import type { MarkdownDocument } from '../../shared/filesystem-entry-types'
-import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome-types'
-import { relaunchApp, runBeforeRelaunchCleanup } from '../app-relaunch'
-import { prepareWindowsAdministratorRestart } from '../windows/windows-administrator-restart'
-import { quitProcess } from '../startup/process-quit-request'
-import type { Store } from '../persistence'
-import { getDevInstanceIdentity } from '../startup/dev-instance-identity'
-import { isPwshAvailableAsync } from '../pwsh'
-import { isWslAvailableAsync, listWslDistrosAsync } from '../wsl'
-import { isGitBashAvailable } from '../git-bash'
-import { setUnreadDockBadgeCount } from '../dock/unread-badge'
-import { destroySystemTray } from '../tray/system-tray'
+import type { AppIdentity } from '../../shared/app-lifecycle/identity/app-identity'
+import type { MarkdownDocument } from '../../shared/file-listing/file-document'
+import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
 import {
-  ensureDefaultFloatingWorkspacePath,
-  trustFloatingWorkspaceDirectory,
-  resolveFloatingTerminalCwd
-} from './floating-workspace-directory'
+  announceRuntimeRelaunch,
+  relaunchApp,
+  runBeforeRelaunchCleanup
+} from '../startup/quit/app-relaunch'
+import { setWindowMaterialSuppressed } from '../window/presentation/window-material-suppression'
+import { isTrustedUIRenderer } from './ui'
+import { handleAppQuitRequest } from './renderer-requests/app-quit-request'
+import { quitProcess } from '../startup/quit/process-quit-request'
+import type { Store } from '../persistence/loading-store/store'
+import { getDevInstanceIdentity } from '../startup/profile-startup/dev-instance-identity'
 import {
-  isMarkdownDocumentName,
-  markdownDocumentFromFilePath
-} from '../../shared/markdown-document-paths'
-import { registerMacSymbolicHotkeysProbeHandler } from './macos-symbolic-hotkeys-probe'
-import {
-  registerRendererShutdownCheckpointHandler,
-  type QuitResumeRecordsFor
-} from './renderer-shutdown-checkpoint'
-import { readMacKeyboardLayoutSnapshot } from './macos-keyboard-layout-snapshot'
-import { registerMacKeyboardLayoutChangeNotifications } from './macos-keyboard-layout-change-notifications'
-import { isProfileStateSaveDelayed } from '../startup/profile-state-save-delay'
-import { readCommandStdout, readKeyboardInputSourceId } from './macos-keyboard-input-source'
-import { getWindowsAdministratorStatus } from '../windows/windows-administrator-status'
-
-import type { ReconnectFactsFor } from '../persistence/window-save-view'
+  destroySystemTray,
+  inspectSystemTrayForQA,
+  rebuildSystemTrayMenu
+} from '../tray/system-tray'
+import { registerMacSymbolicHotkeysProbeHandler } from './keyboard/macos-symbolic-hotkeys-probe'
+import { registerRendererShutdownCheckpointHandler } from './renderer-shutdown-checkpoint'
+import type { RendererShutdownCheckpointService } from '../core-desktop/renderer-shutdown-checkpoint-service'
+import { registerMacKeyboardLayoutChangeNotifications } from './keyboard/macos-keyboard-layout-change-notifications'
+import { isProfileStateSaveDelayed } from '../startup/profile-startup/profile-state-save-delay'
+import { readCommandStdout } from './keyboard/macos-keyboard-input-source'
 
 type RegisterAppHandlersOptions = {
-  quitResumeRecordsFor?: QuitResumeRecordsFor
-  reconnectFactsFor?: ReconnectFactsFor
+  rendererCheckpoint: RendererShutdownCheckpointService
   onBeforeRelaunch?: () => void | Promise<void>
   /** Only for app:relaunch, whose app.exit(0) is committed and skips will-quit. */
   onBeforeRelaunchExit?: () => void | Promise<void>
+  /** Ordinary user quit, the same path as the app menu and tray Quit. */
+  onQuit?: () => void
 }
 
 async function pickFloatingMarkdownDocument(
   event: IpcMainInvokeEvent
 ): Promise<MarkdownDocument | null> {
+  const [
+    { ensureDefaultFloatingWorkspacePath },
+    { isMarkdownDocumentName, markdownDocumentFromFilePath }
+  ] = await Promise.all([
+    import('./worktrees/floating-workspace-directory'),
+    import('../../shared/file-listing/markdown-document-paths')
+  ])
   const cwd = await ensureDefaultFloatingWorkspacePath()
   const options = {
     defaultPath: cwd,
@@ -75,7 +76,7 @@ async function pickFloatingWorkspaceDirectory(
 ): Promise<string | null> {
   const parentWindow = BrowserWindow.fromWebContents(event.sender)
   const options = {
-    // Why: this picker only chooses an existing directory; creation belongs to explicit file actions.
+    // Creation belongs to explicit file actions; this picker selects existing directories.
     properties: ['openDirectory']
   } satisfies Electron.OpenDialogOptions
   const result = parentWindow
@@ -85,7 +86,9 @@ async function pickFloatingWorkspaceDirectory(
     return null
   }
   const selectedDir = result.filePaths[0]
-  // Why: only a user-approved picker selection may become the floating terminal's cwd, unlike typed settings text.
+  // Only picker-approved paths may become the floating terminal cwd.
+  const { trustFloatingWorkspaceDirectory } =
+    await import('./worktrees/floating-workspace-directory')
   await trustFloatingWorkspaceDirectory(store, selectedDir)
   return selectedDir
 }
@@ -98,7 +101,7 @@ function getFeatureWallAssetBaseUrl(): string {
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
     const vitePath = assetDir.split(path.sep).join('/')
     const absoluteVitePath = vitePath.startsWith('/') ? vitePath : `/${vitePath}`
-    // Why: Chromium blocks file:// image loads from the http dev origin; Vite's /@fs route serves the same local media.
+    // Dev HTTP origins cannot load file images; serve media through Vite /@fs.
     return new URL(`/@fs${absoluteVitePath}/`, process.env.ELECTRON_RENDERER_URL).toString()
   }
 
@@ -113,24 +116,73 @@ function resolveDevFeatureWallAssetDir(): string {
     path.join(process.cwd(), relativeDir)
   ]
 
-  // Why: E2E launches out/main, so app.getAppPath() can point there while dev resources live at the repo root.
+  // E2E app paths can be out/main while resources remain at the repository root.
   return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0]
 }
 
-export function registerAppHandlers(store: Store, options: RegisterAppHandlersOptions = {}): void {
-  registerRendererShutdownCheckpointHandler(
-    store,
-    options.quitResumeRecordsFor,
-    options.reconnectFactsFor
-  )
+export function registerAppHandlers(store: Store, options: RegisterAppHandlersOptions): void {
+  if (process.env.ORCA_E2E_MENU_BAR === '1' && process.env.ORCA_E2E_USER_DATA_DIR) {
+    ipcMain.handle('e2e:menuBar', (event, command: unknown) => {
+      if (
+        !isTrustedUIRenderer(event.sender) ||
+        !command ||
+        typeof command !== 'object' ||
+        !('operation' in command)
+      ) {
+        throw new Error('Menu bar QA request unavailable')
+      }
+      if (command.operation === 'inspect' || command.operation === 'tracking') {
+        return inspectSystemTrayForQA({ operation: command.operation })
+      }
+      if (
+        command.operation === 'invoke' &&
+        'action' in command &&
+        (command.action === 'open' ||
+          command.action === 'settings' ||
+          command.action === 'updates' ||
+          command.action === 'quit-completely' ||
+          command.action === 'quit')
+      ) {
+        return inspectSystemTrayForQA({ operation: 'invoke', action: command.action })
+      }
+      throw new Error('Invalid menu bar QA request')
+    })
+  }
+  registerRendererShutdownCheckpointHandler(options.rendererCheckpoint)
   registerMacKeyboardLayoutChangeNotifications()
   ipcMain.handle('app:isProfileStateSaveDelayed', isProfileStateSaveDelayed)
-  ipcMain.handle('app:getWindowsAdministratorStatus', getWindowsAdministratorStatus)
+  ipcMain.handle('app:getSystemLanguageDetection', (_event, preferences: unknown) => {
+    const previous = getSystemLanguageDetection()
+    const detection = getSystemLanguageDetection(
+      Array.isArray(preferences) && preferences.every((tag) => typeof tag === 'string')
+        ? preferences
+        : undefined
+    )
+    if (detection !== previous && store.getSettings().uiLanguage === 'system') {
+      void setMainUiLanguage('system')
+        .then(() => {
+          rebuildAppMenu()
+          rebuildSystemTrayMenu()
+        })
+        .catch((error) => console.warn('[app] failed to refresh system language menus:', error))
+    }
+    return detection
+  })
+  ipcMain.handle('app:getWindowsAdministratorStatus', async () => {
+    const { getWindowsAdministratorStatus } =
+      await import('../windows/windows-administrator-status')
+    return getWindowsAdministratorStatus()
+  })
+  ipcMain.handle('app:getMacosUpgradeSupport', async (_event, minimumMacosVersion: unknown) => {
+    const { getMacosUpgradeSupport } =
+      await import('../macos-update-requirement/macos-upgrade-support')
+    return getMacosUpgradeSupport(minimumMacosVersion)
+  })
 
   ipcMain.handle('app:getFeatureWallAssetBaseUrl', (): string => getFeatureWallAssetBaseUrl())
 
   ipcMain.handle('app:getIdentity', (): AppIdentity => {
-    const identity = getDevInstanceIdentity(is.dev)
+    const identity = getDevInstanceIdentity(!app.isPackaged)
     return {
       name: identity.name,
       isDev: identity.isDev,
@@ -142,12 +194,30 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
     }
   })
 
-  // Why: these probes spawn wsl.exe/pwsh.exe; the sync variants would block the main event
-  // loop — every PTY message, window IPC and watchdog beat — for up to 5s per renderer read.
-  ipcMain.handle('wsl:isAvailable', (): Promise<boolean> => isWslAvailableAsync())
-  ipcMain.handle('wsl:listDistros', (): Promise<string[]> => listWslDistrosAsync())
-  ipcMain.handle('pwsh:isAvailable', (): Promise<boolean> => isPwshAvailableAsync())
-  ipcMain.handle('gitBash:isAvailable', (): boolean => isGitBashAvailable())
+  // Async probes avoid blocking PTY traffic and IPC for up to 5s per capability read.
+  ipcMain.handle('wsl:isAvailable', async (): Promise<boolean> => {
+    const { isWslAvailableAsync } = await import('../wsl/discovery/wsl-availability')
+    return isWslAvailableAsync()
+  })
+  ipcMain.handle('wsl:listDistros', async (): Promise<string[]> => {
+    const { listWslDistrosAsync } = await import('../wsl/discovery/distro-catalog')
+    return listWslDistrosAsync()
+  })
+  ipcMain.handle(
+    'wsl:resolveMappedDrivePath',
+    async (_event, mappedPath: unknown): Promise<string | null> => {
+      const { resolveWslMappedDrivePath } = await import('../wsl/filesystem/wsl-mapped-drive-share')
+      return resolveWslMappedDrivePath(mappedPath)
+    }
+  )
+  ipcMain.handle('pwsh:isAvailable', async (): Promise<boolean> => {
+    const { isPwshAvailableAsync } = await import('../pty/shell-startup/pwsh')
+    return isPwshAvailableAsync()
+  })
+  ipcMain.handle('gitBash:isAvailable', async (): Promise<boolean> => {
+    const { isGitBashAvailable } = await import('../pty/shell-startup/git-bash')
+    return isGitBashAvailable()
+  })
 
   // The selected IME identity must win over its US-shaped backing keyboard layout.
   ipcMain.handle('app:getKeyboardInputSourceId', async (): Promise<string | null> => {
@@ -155,7 +225,8 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
       return null
     }
     try {
-      // Why: async so the focus-in probe (see option-as-alt-probe.ts) never blocks the main event loop.
+      // Focus-in probes must not block the main loop.
+      const { readKeyboardInputSourceId } = await import('./keyboard/macos-keyboard-input-source')
       const stdout = await readKeyboardInputSourceId()
       const trimmed = stdout?.trim() ?? ''
       return trimmed.length > 0 ? trimmed : null
@@ -165,23 +236,40 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
     }
   })
 
-  ipcMain.handle('app:getKeyboardLayoutSnapshot', () => readMacKeyboardLayoutSnapshot())
+  ipcMain.handle('app:getKeyboardLayoutSnapshot', async () => {
+    const { readMacKeyboardLayoutSnapshot } =
+      await import('./keyboard/macos-keyboard-layout-snapshot')
+    return readMacKeyboardLayoutSnapshot()
+  })
+
+  ipcMain.handle('app:setWindowMaterialSuppressed', (event, suppressed: unknown) => {
+    const window = isTrustedUIRenderer(event.sender)
+      ? BrowserWindow.fromWebContents(event.sender)
+      : null
+    if (window && typeof suppressed === 'boolean') {
+      setWindowMaterialSuppressed(window, suppressed)
+    }
+  })
 
   ipcMain.handle('app:relaunch', async () => {
-    // Why: brief delay lets the renderer paint "Restarting…" before the window tears down.
+    // Delay teardown so the renderer can paint Restarting after cleanup.
     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
+    await announceRuntimeRelaunch()
     await runBeforeRelaunchCleanup(options.onBeforeRelaunchExit)
     setTimeout(() => {
-      // Why: app.exit(0) skips before-quit, so destroy the Windows tray manually to avoid a stale icon.
+      // app.exit skips before-quit; remove the Windows tray to avoid a stale icon.
       destroySystemTray()
       relaunchApp('renderer-request')
       app.exit(0)
     }, 150)
   })
 
+  ipcMain.handle('app:quit', (event) => handleAppQuitRequest(event, () => options.onQuit?.()))
+
   ipcMain.handle('app:restart', async () => {
-    // Why: use the normal quit pipeline so daemon checkpoints and telemetry flush before exit.
+    // Normal quit flushes daemon checkpoints and telemetry.
     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
+    await announceRuntimeRelaunch()
     setTimeout(() => {
       relaunchApp('admin-restart')
       quitProcess()
@@ -189,8 +277,11 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
   })
 
   ipcMain.handle('app:restartAsAdministrator', async () => {
+    const { prepareWindowsAdministratorRestart } =
+      await import('../windows/windows-administrator-restart')
     const relaunchOptions = prepareWindowsAdministratorRestart()
     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
+    await announceRuntimeRelaunch()
     setTimeout(() => {
       relaunchApp('windows-administrator', undefined, relaunchOptions)
       quitProcess()
@@ -199,15 +290,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
 
   registerMacSymbolicHotkeysProbeHandler(readCommandStdout)
 
-  ipcMain.handle('app:setUnreadDockBadgeCount', (_event, count: number) => {
-    setUnreadDockBadgeCount(Number.isFinite(count) ? count : 0)
-  })
-
-  ipcMain.handle('app:getFloatingTerminalCwd', (_event, args?: FloatingTerminalCwdRequest) =>
-    resolveFloatingTerminalCwd(store, args)
+  ipcMain.handle(
+    'app:getFloatingTerminalCwd',
+    async (_event, args?: FloatingTerminalCwdRequest) => {
+      const { resolveFloatingTerminalCwd } =
+        await import('./worktrees/floating-workspace-directory')
+      return resolveFloatingTerminalCwd(store, args)
+    }
   )
 
-  ipcMain.handle('app:getFloatingMarkdownDirectory', () => ensureDefaultFloatingWorkspacePath())
+  ipcMain.handle('app:getFloatingMarkdownDirectory', async () => {
+    const { ensureDefaultFloatingWorkspacePath } =
+      await import('./worktrees/floating-workspace-directory')
+    return ensureDefaultFloatingWorkspacePath()
+  })
 
   ipcMain.handle('app:pickFloatingMarkdownDocument', (event) => pickFloatingMarkdownDocument(event))
 
