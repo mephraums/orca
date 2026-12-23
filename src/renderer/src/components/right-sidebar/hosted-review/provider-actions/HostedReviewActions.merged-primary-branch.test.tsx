@@ -32,13 +32,19 @@ vi.mock('@/components/sidebar/workspace-actions/primary-branch/use-workspace-git
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-vi.mock('@/store', () => ({
-  useAppStore: (selector: (state: unknown) => unknown) =>
-    selector({
-      deleteStateByWorktreeId: {},
-      settings: { activeRuntimeEnvironmentId: null }
+vi.mock('@/store', () => {
+  const state = {
+    deleteStateByWorktreeId: {},
+    settings: { activeRuntimeEnvironmentId: null }
+  }
+  const useAppStore = (selector: (value: typeof state) => unknown): unknown => selector(state)
+  return {
+    useAppStore: Object.assign(useAppStore, {
+      getState: () => state,
+      subscribe: () => () => undefined
     })
-}))
+  }
+})
 
 vi.mock('../../../sidebar/workspace-actions/deletion/delete-worktree-flow', () => ({
   runWorktreeDelete: (...args: unknown[]) => runWorktreeDelete(...args)

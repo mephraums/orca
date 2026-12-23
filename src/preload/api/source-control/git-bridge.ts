@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- Why (personal fork): spreading in the branch-cleanup bridge tips upstream's 299-line bridge over the cap. */
 import type { GitBlameResult } from '../../../shared/git/blame/git-blame-types'
 import type { GitCommitOutcome } from '../../../shared/host-copy/host-copy'
 import type { DiscardStagedReceipt } from '../../../shared/source-control/listing/source-control-discard-all-sequence'

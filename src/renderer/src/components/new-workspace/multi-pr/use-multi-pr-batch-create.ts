@@ -57,12 +57,14 @@ export function useMultiPrBatchCreate({
 }: MultiPrBatchCreateArgs): MultiPrBatchCreate {
   const t = useTranslate()
   const { repoId } = cardProps
-  const repoPath = cardProps.eligibleRepos.find((repo) => repo.id === repoId)?.path ?? null
   const enabled = targetEnabled && cardProps.selectedRepoIsGit
   const [modeOn, setModeOn] = useState(false)
   const [selectedPrs, setSelectedPrs] = useState<GitHubWorkItem[]>([])
   const [batchCreating, setBatchCreating] = useState(false)
   const multiPrMode = enabled && modeOn
+  const repoPath = multiPrMode
+    ? (cardProps.eligibleRepos.find((repo) => repo.id === repoId)?.path ?? null)
+    : null
   const selectedKeys = useMemo(
     () => new Set(selectedPrs.map((item) => prSelectionKey(item))),
     [selectedPrs]
@@ -115,16 +117,15 @@ export function useMultiPrBatchCreate({
           )
       : null
 
-  const multiPrList =
-    multiPrMode && repoPath
-      ? React.createElement(MultiPrSelectList, {
-          repoId,
-          repoPath,
-          selectedKeys,
-          onToggle: handleToggle,
-          onReplaceSelection: setSelectedPrs
-        })
-      : null
+  const multiPrList = repoPath
+    ? React.createElement(MultiPrSelectList, {
+        repoId,
+        repoPath,
+        selectedKeys,
+        onToggle: handleToggle,
+        onReplaceSelection: setSelectedPrs
+      })
+    : null
 
   // Why: batch launches resolve their own agent and names, so the single-create form gates don't apply.
   const createDisabled = multiPrMode

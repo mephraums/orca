@@ -6,7 +6,6 @@ inline src/main/ipc/worktrees/worktree-remote.ts
 inline src/main/persistence/tracking-repos/repo-update-operations.ts
 inline src/main/runtime/construction/runtime-store-contract.ts
 inline src/main/runtime/rpc/methods/source-control/git/git.ts
-inline src/preload/api/source-control/git-bridge.ts
 inline src/renderer/src/components/new-workspace/composer/NewWorkspaceComposerModal.tsx
 inline src/renderer/src/components/sidebar/workspace-creation/folder/folder-workspace-composer-submit.ts
 inline src/renderer/src/components/task-page/github/listing/Rows.tsx
