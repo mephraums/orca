@@ -15216,7 +15216,16 @@
           "description": "Prompt prefilled when a workspace is created from a pull request.",
           "label": "Prompt template",
           "preview": "Preview:",
-          "hint": "비워 두면 PR URL만 미리 채웁니다. 프로젝트별로 저장소 설정에서 재정의할 수 있습니다."
+          "hint": "비워 두면 PR URL만 미리 채웁니다. 프로젝트별로 저장소 설정에서 재정의할 수 있습니다.",
+          "keywords": {
+            "pullRequest": "풀 리퀘스트",
+            "pr": "pr",
+            "review": "리뷰",
+            "prompt": "프롬프트",
+            "template": "템플릿",
+            "workspace": "워크스페이스",
+            "prefill": "미리 채우기"
+          }
         },
         "RepositoryPrWorkspacePromptSection": {
           "title": "Pull Request Workspace Prompt",
@@ -15231,7 +15240,17 @@
           "help": "Without this, behind counts read zero even when the remote has moved. Runs only while the window is focused, and skips disconnected SSH hosts.",
           "every": "Every",
           "oneMinute": "1 minute",
-          "manyMinutes": "minutes"
+          "manyMinutes": "minutes",
+          "keywords": {
+            "fetch": "가져오기",
+            "git": "git",
+            "behind": "뒤처짐",
+            "ahead": "앞섬",
+            "sync": "동기화",
+            "remote": "원격",
+            "background": "백그라운드",
+            "sidebar": "사이드바"
+          }
         },
         "BundledSkillInstallStatus": {
           "updateServer": "스킬을 설치하려면 서버의 Orca를 업데이트하세요.",

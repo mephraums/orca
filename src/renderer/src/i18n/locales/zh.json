@@ -15196,7 +15196,16 @@
           "description": "Prompt prefilled when a workspace is created from a pull request.",
           "label": "Prompt template",
           "preview": "Preview:",
-          "hint": "Leave blank to prefill just the pull request URL. Individual projects can override this in Repository settings."
+          "hint": "Leave blank to prefill just the pull request URL. Individual projects can override this in Repository settings.",
+          "keywords": {
+            "pullRequest": "拉取请求",
+            "pr": "pr",
+            "review": "审查",
+            "prompt": "提示词",
+            "template": "模板",
+            "workspace": "工作区",
+            "prefill": "预填"
+          }
         },
         "RepositoryPrWorkspacePromptSection": {
           "title": "Pull Request Workspace Prompt",
@@ -15211,7 +15220,17 @@
           "help": "Without this, behind counts read zero even when the remote has moved. Runs only while the window is focused, and skips disconnected SSH hosts.",
           "every": "Every",
           "oneMinute": "1 minute",
-          "manyMinutes": "minutes"
+          "manyMinutes": "minutes",
+          "keywords": {
+            "fetch": "获取",
+            "git": "git",
+            "behind": "落后",
+            "ahead": "领先",
+            "sync": "同步",
+            "remote": "远程",
+            "background": "后台",
+            "sidebar": "侧边栏"
+          }
         },
         "BundledSkillInstallStatus": {
           "updateServer": "请更新服务器上的 Orca 以安装其技能",

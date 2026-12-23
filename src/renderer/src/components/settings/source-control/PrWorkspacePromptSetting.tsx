@@ -9,6 +9,7 @@ import {
 import { Label } from '../../ui/label'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
 import type { SettingsSearchEntry } from '../search/settings-search'
+import { translateSearchKeyword } from '../search/settings-search-keywords'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 
@@ -43,7 +44,36 @@ export function getPrWorkspacePromptSearchEntry(): SettingsSearchEntry {
       'auto.components.settings.PrWorkspacePromptSetting.description',
       'Prompt prefilled when a workspace is created from a pull request.'
     ),
-    keywords: ['pull request', 'pr', 'review', 'prompt', 'template', 'workspace', 'prefill']
+    keywords: [
+      ...translateSearchKeyword(
+        'auto.components.settings.PrWorkspacePromptSetting.keywords.pullRequest',
+        'pull request'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.PrWorkspacePromptSetting.keywords.pr',
+        'pr'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.PrWorkspacePromptSetting.keywords.review',
+        'review'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.PrWorkspacePromptSetting.keywords.prompt',
+        'prompt'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.PrWorkspacePromptSetting.keywords.template',
+        'template'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.PrWorkspacePromptSetting.keywords.workspace',
+        'workspace'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.PrWorkspacePromptSetting.keywords.prefill',
+        'prefill'
+      )
+    ]
   }
 }
 

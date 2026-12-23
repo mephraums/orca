@@ -15221,7 +15221,16 @@
           "description": "Prompt prefilled when a workspace is created from a pull request.",
           "label": "Prompt template",
           "preview": "Preview:",
-          "hint": "Leave blank to prefill just the pull request URL. Individual projects can override this in Repository settings."
+          "hint": "Leave blank to prefill just the pull request URL. Individual projects can override this in Repository settings.",
+          "keywords": {
+            "pullRequest": "プルリクエスト",
+            "pr": "pr",
+            "review": "レビュー",
+            "prompt": "プロンプト",
+            "template": "テンプレート",
+            "workspace": "ワークスペース",
+            "prefill": "事前入力"
+          }
         },
         "RepositoryPrWorkspacePromptSection": {
           "title": "Pull Request Workspace Prompt",
@@ -15236,7 +15245,17 @@
           "help": "Without this, behind counts read zero even when the remote has moved. Runs only while the window is focused, and skips disconnected SSH hosts.",
           "every": "Every",
           "oneMinute": "1 minute",
-          "manyMinutes": "minutes"
+          "manyMinutes": "minutes",
+          "keywords": {
+            "fetch": "フェッチ",
+            "git": "git",
+            "behind": "遅れ",
+            "ahead": "先行",
+            "sync": "同期",
+            "remote": "リモート",
+            "background": "バックグラウンド",
+            "sidebar": "サイドバー"
+          }
         },
         "BundledSkillInstallStatus": {
           "updateServer": "スキルをインストールするには、サーバーの Orca を更新してください。",

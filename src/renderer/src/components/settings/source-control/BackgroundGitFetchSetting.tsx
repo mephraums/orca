@@ -4,6 +4,7 @@ import { resolveBackgroundGitFetchSettings } from '../../../../../shared/backgro
 import { Label } from '../../ui/label'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
 import type { SettingsSearchEntry } from '../search/settings-search'
+import { translateSearchKeyword } from '../search/settings-search-keywords'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 
@@ -19,7 +20,40 @@ export function getBackgroundGitFetchSearchEntry(): SettingsSearchEntry {
       'auto.components.settings.BackgroundGitFetchSetting.description',
       'Periodically fetch so workspace ahead/behind counts stay accurate.'
     ),
-    keywords: ['fetch', 'git', 'behind', 'ahead', 'sync', 'remote', 'background', 'sidebar']
+    keywords: [
+      ...translateSearchKeyword(
+        'auto.components.settings.BackgroundGitFetchSetting.keywords.fetch',
+        'fetch'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.BackgroundGitFetchSetting.keywords.git',
+        'git'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.BackgroundGitFetchSetting.keywords.behind',
+        'behind'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.BackgroundGitFetchSetting.keywords.ahead',
+        'ahead'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.BackgroundGitFetchSetting.keywords.sync',
+        'sync'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.BackgroundGitFetchSetting.keywords.remote',
+        'remote'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.BackgroundGitFetchSetting.keywords.background',
+        'background'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.BackgroundGitFetchSetting.keywords.sidebar',
+        'sidebar'
+      )
+    ]
   }
 }
 

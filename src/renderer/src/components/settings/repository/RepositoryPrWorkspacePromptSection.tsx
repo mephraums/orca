@@ -9,6 +9,7 @@ import { Label } from '../../ui/label'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
 import { buildPrWorkspacePromptPreview } from '../source-control/PrWorkspacePromptSetting'
 import { useTranslate } from '@/i18n/use-translate'
+import { searchKeywordTranslator } from '../search/settings-search-keywords'
 
 type RepositoryPrWorkspacePromptSectionProps = {
   repo: Repo
@@ -22,6 +23,7 @@ export function RepositoryPrWorkspacePromptSection({
   forceVisible
 }: RepositoryPrWorkspacePromptSectionProps): React.JSX.Element {
   const t = useTranslate()
+  const translateSearchKeyword = searchKeywordTranslator(t)
   const persisted = repo.prWorkspacePromptTemplate ?? ''
   // Why: keyed by repo so switching projects drops the previous project's unsaved edit.
   const [edit, setEdit] = useState<{ repoId: string; text: string } | null>(null)
@@ -53,7 +55,33 @@ export function RepositoryPrWorkspacePromptSection({
         'auto.components.settings.RepositoryPrWorkspacePromptSection.description',
         'Project override for the prompt prefilled from a pull request.'
       )}
-      keywords={[repo.displayName, 'pull request', 'pr', 'review', 'prompt', 'template', 'prefill']}
+      keywords={[
+        repo.displayName,
+        ...translateSearchKeyword(
+          'auto.components.settings.PrWorkspacePromptSetting.keywords.pullRequest',
+          'pull request'
+        ),
+        ...translateSearchKeyword(
+          'auto.components.settings.PrWorkspacePromptSetting.keywords.pr',
+          'pr'
+        ),
+        ...translateSearchKeyword(
+          'auto.components.settings.PrWorkspacePromptSetting.keywords.review',
+          'review'
+        ),
+        ...translateSearchKeyword(
+          'auto.components.settings.PrWorkspacePromptSetting.keywords.prompt',
+          'prompt'
+        ),
+        ...translateSearchKeyword(
+          'auto.components.settings.PrWorkspacePromptSetting.keywords.template',
+          'template'
+        ),
+        ...translateSearchKeyword(
+          'auto.components.settings.PrWorkspacePromptSetting.keywords.prefill',
+          'prefill'
+        )
+      ]}
       className="space-y-3"
       forceVisible={forceVisible}
     >
