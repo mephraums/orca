@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { GitHubWorkItem } from '../../../shared/github/work-item-types'
+import type { GitHubWorkItem } from '../../../shared/github/work-items/work-item-types'
 
 const mocks = vi.hoisted(() => ({
   launchWorkItemDirect: vi.fn()
 }))
 
-vi.mock('@/lib/launch-work-item-direct', () => ({
+vi.mock('@/lib/workspace/creation/work-item/launch-work-item-direct', () => ({
   launchWorkItemDirect: mocks.launchWorkItemDirect
 }))
 

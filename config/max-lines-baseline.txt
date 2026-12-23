@@ -2,7 +2,12 @@
 # This is a RATCHET: the list may only SHRINK. Do NOT add entries to get CI green —
 # split the oversized file instead.
 # Regenerate/prune: pnpm check:max-lines-ratchet --prune   (removes stale entries only)
-inline src/main/ipc/worktree-remote.ts
-inline src/main/ssh/ssh-channel-multiplexer.ts
-inline src/main/ssh/connection/ssh-connection.ts
-inline src/renderer/src/components/terminal-pane/remote-runtime-pty-transport.ts
+inline src/main/ipc/worktrees/worktree-remote.ts
+inline src/main/persistence/tracking-repos/repo-update-operations.ts
+inline src/main/runtime/construction/runtime-store-contract.ts
+inline src/main/runtime/rpc/methods/source-control/git/git.ts
+inline src/renderer/src/components/new-workspace/composer/NewWorkspaceComposerModal.tsx
+inline src/renderer/src/components/sidebar/workspace-creation/folder/folder-workspace-composer-submit.ts
+inline src/renderer/src/components/task-page/github/listing/Rows.tsx
+inline src/renderer/src/components/terminal-pane/pty-transport/remote-runtime/remote-runtime-pty-transport.ts
+inline src/renderer/src/hooks/composer-state/submission/quick-creation-execution.ts

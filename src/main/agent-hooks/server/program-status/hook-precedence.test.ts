@@ -1,88 +1,109 @@
 import { describe, expect, it } from 'vitest'
-import type { EnrichedAgentHookEventPayload } from '../server-types'
 import {
-  HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS as SILENCE,
-  programStatusYieldsToHookRow
+  HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS,
+  programStatusHookYieldEndsAt
 } from './hook-precedence'
-import type { ParsedAgentStatusPayload } from '../../../../shared/agent-status-types'
+import type { EnrichedAgentHookEventPayload } from '../server-types'
+import type { ParsedAgentStatusPayload } from '../../../../shared/agent-status/contracts/agent-status-types'
+import type { AgentSubagentSnapshot } from '../../../../shared/agent-status/contracts/agent-status-subagent-snapshot'
 
-const NOW = 1_000_000
-
-function row(
-  payload: Omit<ParsedAgentStatusPayload, 'prompt'>,
-  overrides: Partial<EnrichedAgentHookEventPayload> = {},
-  origin: 'hook' | 'osc' = 'hook'
+function hookRow(
+  agentType: string,
+  state: 'working' | 'waiting' | 'done',
+  receivedAt = 10_000,
+  subagents?: AgentSubagentSnapshot[]
 ): EnrichedAgentHookEventPayload {
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the rule reads only origin, providerSessionOnly, receivedAt and payload.
   return {
-    paneKey: 'tab:leaf',
-    receivedAt: NOW,
-    observation: { origin },
-    payload: { prompt: 'fix it', ...payload },
-    ...overrides
-  } as EnrichedAgentHookEventPayload
+    paneKey: 'pane-1',
+    connectionId: null,
+    receivedAt,
+    stateStartedAt: receivedAt,
+    observation: {
+      origin: 'hook',
+      observedAt: receivedAt,
+      authorityId: 'auth-1',
+      incarnation: 1,
+      revision: 1
+    },
+    payload: { agentType, state, prompt: 'run command', ...(subagents ? { subagents } : {}) }
+  }
 }
 
-const report = (payload: Omit<ParsedAgentStatusPayload, 'prompt'>): ParsedAgentStatusPayload => ({
+const runningChild: AgentSubagentSnapshot = { id: 'child-1', state: 'working', startedAt: 1 }
+const piProgramDone: ParsedAgentStatusPayload = {
+  agentType: 'pi',
+  state: 'done',
   prompt: '',
-  ...payload
-})
+  mainAgent: { state: 'done', outcome: 'success', stateStartedAt: 5_000 }
+}
 
-describe('programStatusYieldsToHookRow', () => {
-  it('applies when no hook row speaks for the pane', () => {
-    expect(programStatusYieldsToHookRow(undefined, report({ state: 'working' }), NOW)).toBe(false)
+describe('programStatusHookYieldEndsAt', () => {
+  it('yields immediately when Antigravity reports OSC 7501 waiting over a working PreToolUse hook', () => {
     expect(
-      programStatusYieldsToHookRow(
-        row({ state: 'working' }, {}, 'osc'),
-        report({ state: 'done' }),
-        NOW
-      )
-    ).toBe(false)
-    expect(
-      programStatusYieldsToHookRow(
-        row({ state: 'done' }, { providerSessionOnly: true }),
-        report({ state: 'working' }),
-        NOW
-      )
-    ).toBe(false)
+      programStatusHookYieldEndsAt(hookRow('antigravity', 'working', 10_000), {
+        agentType: 'antigravity',
+        state: 'waiting',
+        prompt: ''
+      })
+    ).toBeUndefined()
   })
 
-  it('yields to a live hook row of the same agent', () => {
-    const hook = row({ state: 'working', agentType: 'claude' })
+  it('keeps the silence window for other agents and for Antigravity done reports', () => {
     expect(
-      programStatusYieldsToHookRow(hook, report({ state: 'done', agentType: 'claude' }), NOW)
-    ).toBe(true)
+      programStatusHookYieldEndsAt(hookRow('claude', 'working', 10_000), {
+        agentType: 'claude',
+        state: 'waiting',
+        prompt: ''
+      })
+    ).toBe(10_000 + HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS)
+    expect(
+      programStatusHookYieldEndsAt(hookRow('antigravity', 'working', 10_000), {
+        agentType: 'antigravity',
+        state: 'done',
+        prompt: ''
+      })
+    ).toBe(10_000 + HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS)
   })
 
-  it('keeps yielding through a long silent tool call that the program agrees with', () => {
-    const hook = row({ state: 'working', agentType: 'claude' })
-    const later = NOW + 10 * SILENCE
-    expect(
-      programStatusYieldsToHookRow(hook, report({ state: 'working', agentType: 'claude' }), later)
-    ).toBe(true)
-  })
+  // Pi-family extensions withhold agent_end while children run, so a held hook row lists them instead of a done lead.
+  it.each(['pi', 'omp'])(
+    'keeps a held %s row whose roster lists live children over a lapsed child hold',
+    (agentType) => {
+      expect(
+        programStatusHookYieldEndsAt(
+          hookRow(agentType, 'working', 10_000, [runningChild]),
+          { ...piProgramDone, agentType },
+          undefined,
+          undefined,
+          true
+        )
+      ).toBe(Infinity)
+    }
+  )
 
-  it('takes the pane once silent hooks disagree with the program', () => {
-    const hook = row({ state: 'working', agentType: 'claude' })
-    const disagree = report({ state: 'done', agentType: 'claude' })
-    expect(programStatusYieldsToHookRow(hook, disagree, NOW + SILENCE - 1)).toBe(true)
-    expect(programStatusYieldsToHookRow(hook, disagree, NOW + SILENCE)).toBe(false)
-  })
-
-  it('yields to a mid-turn hook row under another app id, not to a finished one', () => {
+  it('keeps the silence fallback for a program-reported done and for Pi rows a lapse cannot outrank', () => {
+    const fallback = 10_000 + HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS
+    const lapsedOver = (row: EnrichedAgentHookEventPayload, done = piProgramDone) =>
+      programStatusHookYieldEndsAt(row, done, undefined, undefined, true)
     expect(
-      programStatusYieldsToHookRow(
-        row({ state: 'working', agentType: 'openclaude' }),
-        report({ state: 'done', agentType: 'claude' }),
-        NOW
-      )
-    ).toBe(true)
+      programStatusHookYieldEndsAt(hookRow('pi', 'working', 10_000, [runningChild]), piProgramDone)
+    ).toBe(fallback)
+    expect(lapsedOver(hookRow('pi', 'working', 10_000, [{ ...runningChild, state: 'idle' }]))).toBe(
+      fallback
+    )
+    expect(lapsedOver(hookRow('pi', 'waiting', 10_000, [runningChild]))).toBe(fallback)
     expect(
-      programStatusYieldsToHookRow(
-        row({ state: 'done', agentType: 'claude' }),
-        report({ state: 'working', agentType: 'terraform' }),
-        NOW
-      )
-    ).toBe(false)
+      lapsedOver(hookRow('pi', 'working', 10_000, [runningChild]), {
+        ...piProgramDone,
+        agentType: 'claude'
+      })
+    ).toBe(fallback)
+    // Other hooks publish a held lead as mainAgent; their unheld rows keep the lost-Stop fallback.
+    expect(
+      lapsedOver(hookRow('dsh', 'working', 10_000, [runningChild]), {
+        ...piProgramDone,
+        agentType: 'dsh'
+      })
+    ).toBe(fallback)
   })
 })

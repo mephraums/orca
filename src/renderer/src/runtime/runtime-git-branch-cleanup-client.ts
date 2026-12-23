@@ -1,7 +1,10 @@
 import type { BranchReturnState } from '../../../shared/branch-return-state'
-import { resolveLocalWorktreePath, type RuntimeGitContext } from './runtime-git-client-context'
-import { callRuntimeRpc } from './runtime-rpc-client'
-import { toRuntimeWorktreeSelector } from './runtime-worktree-selector'
+import {
+  resolveLocalWorktreePath,
+  type RuntimeGitContext
+} from './source-control/git/runtime-git-client-context'
+import { callRuntimeRpc } from './rpc/calls/runtime-rpc-call'
+import { toRuntimeWorktreeSelector } from './rpc/targets/runtime-worktree-selector'
 
 export async function getRuntimeGitBranchReturnState(
   context: RuntimeGitContext

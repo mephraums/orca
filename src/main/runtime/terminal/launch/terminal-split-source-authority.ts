@@ -1,26 +1,42 @@
-import type { OrcaRuntimeWithPruneMobileSessionTabGroupLayout } from '../../session-lifecycle/projection/prune-mobile-session-tab-group-layout'
+import type { TerminalIdentityReadContext } from '../query/terminal-identity-read-context'
 import { OrcaRuntimeWithSplitPaneInMain } from './terminal-split-in-main'
-import { resolveTerminalSessionWorktreeId } from '../../runtime-worktree-path-identity'
-import { makePaneKey } from '../../../../shared/stable-pane-id'
-import { terminalLayoutContainsLeaf } from '../../../../shared/workspace-session-pane-ownership'
+import { resolveTerminalSessionWorktreeId } from '../../workspaces/catalog/runtime-worktree-path-identity'
+import { makePaneKey } from '../../../../shared/workspace-layout/stable-pane-id'
+import { terminalLayoutContainsLeaf } from '../../../../shared/workspace-session/workspace-session-pane-ownership'
 import type {
   AgentTeamsTmuxCompatRequest,
   AgentTeamsTmuxCompatResponse
-} from '../../claude-agent-teams-types'
+} from '../agent-teams/claude-agent-teams-types'
 import {
   ensureClaudeAgentTeamsShimDir,
   resolveClaudeAgentTeamsShimBin
-} from '../../claude-agent-teams-shim-env'
-import { applyClaudeEnvPatch } from '../../../claude-accounts/environment'
+} from './claude-agent-teams-shim-env'
+import { applyClaudeLaunchPreparation } from '../../../claude-accounts/runtime-auth/environment'
 import { worktreeIdsEqual } from '../../../../shared/worktree/id'
-import { SPLIT_PANE_WAIT_TIMEOUT_MESSAGE } from './terminal-split-wait-timeout'
+import { splitPanePendingError } from './terminal-split-retry'
+import { TERMINAL_HANDLE_STALE_ERROR } from '../identity/terminal-identity-probe'
+import {
+  SPLIT_PANE_APPEAR_TIMEOUT_MS,
+  SPLIT_PANE_START_TIMEOUT_MS
+} from './terminal-split-wait-timeout'
 
 export abstract class OrcaRuntimeWithResolveTerminalSplitSourceAuthority extends OrcaRuntimeWithSplitPaneInMain {
   abstract getTerminalHandleForPaneKey(
-    ...args: Parameters<
-      OrcaRuntimeWithPruneMobileSessionTabGroupLayout['getTerminalHandleForPaneKey']
-    >
-  ): ReturnType<OrcaRuntimeWithPruneMobileSessionTabGroupLayout['getTerminalHandleForPaneKey']>
+    paneKey: string,
+    context?: TerminalIdentityReadContext
+  ): string | null
+
+  /** A mounted view can drain its exited process after durable retirement removed the binding. */
+  hasTerminalPaneView(worktreeId: string, tabId: string, leafId: string): boolean {
+    const tab = this.tabs.get(tabId)
+    const leaf = this.leaves.get(this.getLeafKey(tabId, leafId))
+    return Boolean(
+      tab &&
+      leaf &&
+      worktreeIdsEqual(tab.worktreeId, worktreeId) &&
+      worktreeIdsEqual(leaf.worktreeId, worktreeId)
+    )
+  }
 
   protected resolveTerminalSplitSourceAuthority(
     worktreeId: string,
@@ -110,29 +126,79 @@ export abstract class OrcaRuntimeWithResolveTerminalSplitSourceAuthority extends
   }
 
   async handleAgentTeamsTmuxCompat(
-    request: AgentTeamsTmuxCompatRequest
+    request: AgentTeamsTmuxCompatRequest,
+    signal?: AbortSignal
   ): Promise<AgentTeamsTmuxCompatResponse> {
-    return await this.claudeAgentTeams.handleTmuxCompat(request, {
-      splitTerminal: (handle, opts) => this.splitTerminal(handle, opts),
-      readTerminal: (handle, opts) => this.readTerminal(handle, opts),
-      sendTerminal: (handle, action, options) => this.sendTerminal(handle, action, options),
-      focusTerminal: (handle) => this.focusTerminal(handle),
-      closeTerminal: (handle) => this.closeTerminal(handle),
-      showTerminal: (handle) => this.showTerminal(handle)
-    })
+    return await this.claudeAgentTeams.handleTmuxCompat(
+      request,
+      {
+        splitTerminal: (handle, opts) => this.splitTerminal(handle, opts),
+        allocateTerminalHandle: () => this.createPreAllocatedTerminalHandle(),
+        readTerminal: (handle, opts) => this.readTerminal(handle, opts),
+        sendTerminal: (handle, action, options) => this.sendTerminal(handle, action, options),
+        focusTerminal: (handle) => this.focusTerminal(handle),
+        closeTerminal: (handle) => this.closeTerminal(handle),
+        showTerminal: (handle) => this.showTerminal(handle),
+        probeTerminalSource: (handle) => {
+          const livePty = this.getLivePtyForHandle(handle)
+          if (livePty) {
+            if (livePty.pty.connected) {
+              return 'live'
+            }
+            return this.getPtyLivenessVerdict(livePty.pty.ptyId)?.status === 'exited'
+              ? 'exited'
+              : 'unavailable'
+          }
+          const retainedPtyId = this.handles.get(handle)?.ptyId
+          if (retainedPtyId && this.getPtyLivenessVerdict(retainedPtyId)?.status === 'exited') {
+            return 'exited'
+          }
+          try {
+            this.getLiveLeafForHandle(handle)
+            return 'live'
+          } catch (error) {
+            return error instanceof Error && error.message === TERMINAL_HANDLE_STALE_ERROR
+              ? 'unavailable'
+              : 'live'
+          }
+        }
+      },
+      signal
+    )
   }
 
   async prepareClaudeAgentTeamsLeader(args: {
     paneKey: string
+    admit?: (ptyId: string) => Promise<void>
     baseEnv?: Record<string, string>
     prepareAuth?: boolean
-  }): Promise<{ env: Record<string, string> }> {
+  }): Promise<{ env: Record<string, string>; envToDelete: string[] }> {
     const handle = this.getTerminalHandleForPaneKey(args.paneKey)
     if (!handle) {
       throw new Error('claude_agent_teams_requires_orca_terminal')
     }
+    const livePtyId = () => {
+      const id =
+        this.getLivePtyForHandle(handle)?.pty.ptyId ?? this.getLiveLeafForHandle(handle).leaf.ptyId
+      return id && this.getPtyLivenessVerdict(id)?.status !== 'exited' ? id : null
+    }
+    const ptyId = livePtyId()
+    if (!ptyId) {
+      throw new Error(TERMINAL_HANDLE_STALE_ERROR)
+    }
+    const incarnation = this.ptysById.get(ptyId)?.incarnationId
+    await args.admit?.(ptyId)
     return await this.prepareClaudeAgentTeamsLeaderForHandle({
       handle,
+      checkLeader: () => {
+        if (
+          this.getTerminalHandleForPaneKey(args.paneKey) !== handle ||
+          livePtyId() !== ptyId ||
+          this.ptysById.get(ptyId)?.incarnationId !== incarnation
+        ) {
+          throw new Error(TERMINAL_HANDLE_STALE_ERROR)
+        }
+      },
       baseEnv: args.baseEnv,
       prepareAuth: args.prepareAuth
     })
@@ -140,19 +206,19 @@ export abstract class OrcaRuntimeWithResolveTerminalSplitSourceAuthority extends
 
   async prepareClaudeAgentTeamsLeaderForHandle(args: {
     handle: string
+    checkLeader?: () => void
     baseEnv?: Record<string, string>
     prepareAuth?: boolean
-  }): Promise<{ env: Record<string, string>; envToDelete?: string[] }> {
+  }): Promise<{ env: Record<string, string>; envToDelete: string[] }> {
     const baseEnv = {
       ...process.env,
       ...args.baseEnv
     }
     const auth = args.prepareAuth && this.prepareClaudeAuth ? await this.prepareClaudeAuth() : null
-    if (auth) {
-      applyClaudeEnvPatch(baseEnv, auth.envPatch)
-    }
+    const envToDelete = auth ? applyClaudeLaunchPreparation(baseEnv, auth) : []
     const shimDir = await ensureClaudeAgentTeamsShimDir()
     const shimBin = resolveClaudeAgentTeamsShimBin(baseEnv)
+    args.checkLeader?.()
     const launch = this.claudeAgentTeams.createLaunchEnv({
       leaderHandle: args.handle,
       baseEnv,
@@ -160,7 +226,11 @@ export abstract class OrcaRuntimeWithResolveTerminalSplitSourceAuthority extends
       shimBin
     })
     const env = auth ? { ...auth.envPatch, ...launch.env } : launch.env
-    return { env }
+    return { env, envToDelete }
+  }
+
+  shareClaudeAgentTeamsLeadMcpEnv(leadEnv: Readonly<Record<string, string>>): void {
+    this.claudeAgentTeams.shareLeadMcpRelayEnv(leadEnv)
   }
 
   // Why: a leader handle that never binds to a PTY (lost pane race) has no exit
@@ -169,9 +239,17 @@ export abstract class OrcaRuntimeWithResolveTerminalSplitSourceAuthority extends
     this.claudeAgentTeams.removeTeamForLeaderHandle(handle)
   }
 
-  protected waitForLeafInTab(tabId: string, leafId: string, timeoutMs = 10_000): Promise<string> {
+  /** Give panes one deadline to appear and a longer deadline to bind once starting; never infer closure from absence. */
+  protected waitForLeafInTab(
+    tabId: string,
+    leafId: string,
+    timeouts: { appearMs?: number; startMs?: number } = {}
+  ): Promise<string> {
+    const appearMs = timeouts.appearMs ?? SPLIT_PANE_APPEAR_TIMEOUT_MS
+    const startMs = Math.max(appearMs, timeouts.startMs ?? SPLIT_PANE_START_TIMEOUT_MS)
+    const listedLeaf = () => this.leaves.get(this.getLeafKey(tabId, leafId))
     const tryResolve = (): string | null => {
-      const leaf = this.leaves.get(this.getLeafKey(tabId, leafId))
+      const leaf = listedLeaf()
       return leaf?.ptyId !== null && leaf?.ptyId !== undefined ? this.issueHandle(leaf) : null
     }
 
@@ -181,22 +259,30 @@ export abstract class OrcaRuntimeWithResolveTerminalSplitSourceAuthority extends
     }
 
     return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const stopWatching = (): void => {
+        clearTimeout(timer)
         const idx = this.graphSyncCallbacks.indexOf(check)
         if (idx !== -1) {
           this.graphSyncCallbacks.splice(idx, 1)
         }
-        reject(new Error(SPLIT_PANE_WAIT_TIMEOUT_MESSAGE))
-      }, timeoutMs)
+      }
+      // Absence never proves a close: an unbound pane leaves the graph while it remounts.
+      const giveUp = (): void => {
+        stopWatching()
+        reject(splitPanePendingError(tabId, leafId))
+      }
+      let timer = setTimeout(() => {
+        if (listedLeaf()) {
+          timer = setTimeout(giveUp, startMs - appearMs)
+        } else {
+          giveUp()
+        }
+      }, appearMs)
 
       const check = (): void => {
         const handle = tryResolve()
         if (handle) {
-          clearTimeout(timer)
-          const idx = this.graphSyncCallbacks.indexOf(check)
-          if (idx !== -1) {
-            this.graphSyncCallbacks.splice(idx, 1)
-          }
+          stopWatching()
           resolve(handle)
         }
       }

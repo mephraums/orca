@@ -1,5 +1,5 @@
 import { basename } from 'node:path'
-import { readJsonlFileSnapshot } from '../usage/jsonl-file-snapshot'
+import { readJsonlFileSnapshot } from '../usage/source-input/jsonl/jsonl-file-snapshot'
 import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import type {
@@ -7,7 +7,7 @@ import type {
   ClaudeUsageParsedTurn,
   ClaudeUsageProcessedFile
 } from './types'
-import { readJsonlLinesFromOffset } from '../usage/jsonl-line-offsets'
+import { visitJsonlLinesFromOffset } from '../usage/source-input/jsonl/jsonl-line-offsets'
 import {
   buildJsonlFileCheckpoint,
   jsonlPhysicalFileId,
@@ -15,7 +15,8 @@ import {
   resolveJsonlFileCheckpoint,
   validateJsonlFileReader,
   type JsonlFileCheckpoint
-} from '../usage/jsonl-file-checkpoint'
+} from '../usage/source-input/jsonl/jsonl-file-checkpoint'
+import { buildClaudeUsageDedupeKey } from './claude-usage-dedupe-key'
 
 type ClaudeUsageSourceRecord = {
   type?: string
@@ -66,48 +67,28 @@ export function stripClaudeSourceMetadata(
   }
 }
 
-function dedupeClaudeUsageTurns(
-  turns: ClaudeUsageParsedSourceTurn[]
-): ClaudeUsageParsedSourceTurn[] {
-  const dedupeIndexByKey = new Map<string, number>()
-  const deduped: ClaudeUsageParsedSourceTurn[] = []
-
-  for (const turn of turns) {
-    if (turn.dedupeKey) {
-      const existingIndex = dedupeIndexByKey.get(turn.dedupeKey)
-      if (existingIndex !== undefined) {
-        const existing = deduped[existingIndex]
-        // Why: Claude Code streams repeated assistant rows with the same
-        // message/request IDs; later rows can contain more complete usage.
-        existing.inputTokens = Math.max(existing.inputTokens, turn.inputTokens)
-        existing.outputTokens = Math.max(existing.outputTokens, turn.outputTokens)
-        existing.cacheReadTokens = Math.max(existing.cacheReadTokens, turn.cacheReadTokens)
-        existing.cacheWriteTokens = Math.max(existing.cacheWriteTokens, turn.cacheWriteTokens)
-        existing.cacheWrite1hTokens = Math.max(existing.cacheWrite1hTokens, turn.cacheWrite1hTokens)
-        continue
-      }
+function addClaudeUsageTurn(
+  turns: ClaudeUsageParsedSourceTurn[],
+  byKey: Map<string, ClaudeUsageParsedSourceTurn>,
+  turn: ClaudeUsageParsedSourceTurn
+): void {
+  if (turn.dedupeKey) {
+    const existing = byKey.get(turn.dedupeKey)
+    if (existing) {
+      // Later streaming rows can contain more complete usage for the same turn.
+      existing.inputTokens = Math.max(existing.inputTokens, turn.inputTokens)
+      existing.outputTokens = Math.max(existing.outputTokens, turn.outputTokens)
+      existing.cacheReadTokens = Math.max(existing.cacheReadTokens, turn.cacheReadTokens)
+      existing.cacheWriteTokens = Math.max(existing.cacheWriteTokens, turn.cacheWriteTokens)
+      existing.cacheWrite1hTokens = Math.max(existing.cacheWrite1hTokens, turn.cacheWrite1hTokens)
+      return
     }
-
-    deduped.push(turn)
-    if (turn.dedupeKey) {
-      dedupeIndexByKey.set(turn.dedupeKey, deduped.length - 1)
-    }
+    byKey.set(turn.dedupeKey, turn)
   }
-
-  return deduped
+  turns.push(turn)
 }
 
-/**
- * Necessary condition for `JSON.parse(line).type === 'assistant'`, checked before the parse.
- *
- * Sound for any transcript written by a standard JSON serializer: `JSON.stringify` (which writes
- * these files) escapes only quotes, backslashes and control characters, never ASCII letters, so
- * the decoded value can only be `assistant` if the line spells it literally. The gate over-admits
- * freely — the `parsed.type` check below stays authoritative.
- *
- * A `\u`-escape fallback was measured and rejected: it costs a second full-line scan and made
- * transcripts whose tool results contain control characters 1.43x slower overall.
- */
+// Assumes serializers spell ASCII `assistant` literally; parsed.type remains authoritative.
 function mayEncodeAssistantType(line: string): boolean {
   return line.includes('assistant')
 }
@@ -116,8 +97,7 @@ function parseClaudeUsageSourceRecord(
   line: string,
   fallbackSessionId: string | null = null
 ): ClaudeUsageParsedSourceTurn | null {
-  // Only assistant records carry usage, but transcripts interleave user/tool-result lines that
-  // routinely embed whole files. Reject those before paying for a full parse.
+  // Skip large user/tool-result payloads before parsing; only assistant records carry usage.
   if (!mayEncodeAssistantType(line)) {
     return null
   }
@@ -141,7 +121,7 @@ function parseClaudeUsageSourceRecord(
   const outputTokens = usage?.output_tokens ?? 0
   const cacheReadTokens = usage?.cache_read_input_tokens ?? 0
   const cacheWriteTokens = usage?.cache_creation_input_tokens ?? 0
-  // Why: clamp so the implied 5m remainder can never go negative on a partial row.
+  // Keep the implied 5m remainder nonnegative on partial rows.
   const cacheWrite1hTokens = Math.min(
     usage?.cache_creation?.ephemeral_1h_input_tokens ?? 0,
     cacheWriteTokens
@@ -157,9 +137,7 @@ function parseClaudeUsageSourceRecord(
     model: parsed.message?.model ?? null,
     cwd: parsed.cwd ?? null,
     gitBranch: parsed.gitBranch ?? null,
-    // Why: forks rewrite sessionId but keep message/request ids (and usually
-    // uuid). Prefer the strongest stable identity available so ownership still
-    // works when requestId is missing on older or partial rows.
+    // Forks rewrite sessionId; message IDs and UUID fallbacks preserve ownership across files.
     dedupeKey: buildClaudeUsageDedupeKey(parsed),
     inputTokens,
     outputTokens,
@@ -169,22 +147,6 @@ function parseClaudeUsageSourceRecord(
   }
 }
 
-function buildClaudeUsageDedupeKey(parsed: ClaudeUsageSourceRecord): string | null {
-  const messageId = parsed.message?.id?.trim()
-  const requestId = parsed.requestId?.trim()
-  if (messageId && requestId) {
-    return `${messageId}:${requestId}`
-  }
-  if (messageId) {
-    return `msg:${messageId}`
-  }
-  const uuid = parsed.uuid?.trim()
-  if (uuid) {
-    return `uuid:${uuid}`
-  }
-  return null
-}
-
 export function parseClaudeUsageRecord(line: string): ClaudeUsageParsedTurn | null {
   const parsed = parseClaudeUsageSourceRecord(line)
   return parsed ? stripClaudeSourceMetadata(parsed) : null
@@ -192,6 +154,7 @@ export function parseClaudeUsageRecord(line: string): ClaudeUsageParsedTurn | nu
 
 export async function parseClaudeUsageFile(filePath: string): Promise<ClaudeUsageParsedTurn[]> {
   const turns: ClaudeUsageParsedSourceTurn[] = []
+  const byKey = new Map<string, ClaudeUsageParsedSourceTurn>()
   const fallbackSessionId = basename(filePath, '.jsonl')
   const lines = createInterface({
     input: createReadStream(filePath, { encoding: 'utf-8' }),
@@ -201,11 +164,11 @@ export async function parseClaudeUsageFile(filePath: string): Promise<ClaudeUsag
   for await (const line of lines) {
     const parsed = parseClaudeUsageSourceRecord(line, fallbackSessionId)
     if (parsed) {
-      turns.push(parsed)
+      addClaudeUsageTurn(turns, byKey, parsed)
     }
   }
 
-  return dedupeClaudeUsageTurns(turns).map(stripClaudeSourceMetadata)
+  return turns.map(stripClaudeSourceMetadata)
 }
 
 export type ClaudeUsageScanFile = {
@@ -223,7 +186,6 @@ export async function readClaudeUsageScanFile(
   let candidate = resume
   while (true) {
     const reader = await openJsonlFileReader(filePath)
-    let read: ClaudeUsageScanFile
     try {
       const verifiedResume =
         candidate && (await resolveJsonlFileCheckpoint(filePath, candidate, reader))
@@ -233,24 +195,26 @@ export async function readClaudeUsageScanFile(
       let parsedBytes = startOffset
       let partialTailProducedTurn = false
       const turns: ClaudeUsageParsedSourceTurn[] = []
+      const byKey = new Map<string, ClaudeUsageParsedSourceTurn>()
       const fallbackSessionId = basename(filePath, '.jsonl')
-      for await (const { line, endOffset, terminated } of readJsonlLinesFromOffset(
+      await visitJsonlLinesFromOffset(
         filePath,
         startOffset,
+        (line, endOffset, terminated) => {
+          lineCount++
+          const parsed = parseClaudeUsageSourceRecord(line, fallbackSessionId)
+          if (terminated) {
+            parsedBytes = endOffset
+            committedLineCount = lineCount
+          } else if (parsed) {
+            partialTailProducedTurn = true
+          }
+          if (parsed) {
+            addClaudeUsageTurn(turns, byKey, parsed)
+          }
+        },
         reader
-      )) {
-        lineCount++
-        const parsed = parseClaudeUsageSourceRecord(line, fallbackSessionId)
-        if (terminated) {
-          parsedBytes = endOffset
-          committedLineCount = lineCount
-        } else if (parsed) {
-          partialTailProducedTurn = true
-        }
-        if (parsed) {
-          turns.push(parsed)
-        }
-      }
+      )
       const checkpoint = partialTailProducedTurn
         ? null
         : await buildJsonlFileCheckpoint(filePath, parsedBytes, null, reader)
@@ -258,7 +222,7 @@ export async function readClaudeUsageScanFile(
         candidate = null
         continue
       }
-      read = {
+      return {
         processedFile: {
           path: filePath,
           mtimeMs: reader.stats.mtimeMs,
@@ -275,7 +239,6 @@ export async function readClaudeUsageScanFile(
     } finally {
       await reader.handle.close()
     }
-    return { ...read, turns: dedupeClaudeUsageTurns(read.turns) }
   }
 }
 

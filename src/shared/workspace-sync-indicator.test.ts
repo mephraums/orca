@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { GitUpstreamStatus } from './git-status-types'
+import type { GitUpstreamStatus } from './git/status/git-status-types'
 import { getWorkspaceSyncIndicator } from './workspace-sync-indicator'
 
 function status(overrides: Partial<GitUpstreamStatus> = {}): GitUpstreamStatus {

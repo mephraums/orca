@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { runBackgroundGitFetchTick } from '@/lib/background-git-fetch'
+import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
 
 const TICK_INTERVAL_MS = 30_000
 
@@ -26,13 +27,15 @@ export function useBackgroundGitFetch(): void {
     // rather than waiting out the remainder of the interval.
     const onFocus = (): void => tick()
     window.addEventListener('focus', onFocus)
-    const timer = window.setInterval(tick, TICK_INTERVAL_MS)
-    tick()
+    const stopInterval = installWindowVisibilityInterval({
+      run: tick,
+      intervalMs: TICK_INTERVAL_MS
+    })
 
     return () => {
       disposed = true
       window.removeEventListener('focus', onFocus)
-      window.clearInterval(timer)
+      stopInterval()
     }
   }, [])
 }

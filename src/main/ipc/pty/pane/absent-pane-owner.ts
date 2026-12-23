@@ -1,6 +1,9 @@
-import { toSshExecutionHostId } from '../../../../shared/execution-host'
-import { UNVERIFIED_PROCESS_EXIT_CODE } from '../../../../shared/terminal-exit-cause'
-import type { Store } from '../../../persistence'
+import { paneSessionPartition } from '../../../../shared/workspace-session/teammate-homes-session-partition'
+import {
+  HOST_LOST_EXIT_CAUSE,
+  UNVERIFIED_PROCESS_EXIT_CODE
+} from '../../../../shared/terminal/pty/lifecycle/terminal-exit-cause'
+import type { Store } from '../../../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../../../runtime/orca-runtime'
 import { ptyIncarnationById, ptyOwnership } from '../provider/ownership-state'
 import { clearProviderPtyState } from '../provider/state-cleanup'
@@ -39,10 +42,13 @@ function releaseAbsentPaneProcess(
     owner.incarnationId ?? null
   )
   runtime?.onPtyExit(owner.ptyId, UNVERIFIED_PROCESS_EXIT_CODE, owner.incarnationId, {
-    hostExitConfirmed: true
+    hostExitConfirmed: true,
+    cause: HOST_LOST_EXIT_CAUSE,
+    paneRespawning: true
   })
   settleStop?.(true)
   clearProviderPtyState(owner.ptyId)
+  runtime?.windowOwnership?.unbindPty(owner.ptyId)
   ptyOwnership.delete(owner.ptyId)
 }
 
@@ -61,16 +67,12 @@ function absentPaneReplacement(
       worktreeId,
       tabId: owner.tabId,
       leafId: owner.leafId,
-      hostId: connectionId ? toSshExecutionHostId(connectionId) : undefined
+      hostId: paneSessionPartition(worktreeId, connectionId)
     }
   }
 }
 
-/**
- * The owning host answered that the pane's process is gone. The pane outlives it: a fresh spawn
- * replaces the process, so only the dead id's binding is cleared. False when another owner took
- * the pane meanwhile.
- */
+/** Clear only the proven-dead binding, preserving the pane; refuse when another owner won meanwhile. */
 export async function releaseAbsentPaneOwner(
   context: AbsentPaneContext,
   owner: AbsentPaneOwner
@@ -90,10 +92,7 @@ export async function releaseAbsentPaneOwner(
   return retireReplacedPaneBinding(store, absentPaneReplacement(worktreeId, connectionId, owner))
 }
 
-/**
- * As releaseAbsentPaneOwner, but the dead binding stays for the fresh spawn's bind to swap in one
- * write. Null when that swap cannot happen here, so the caller retires as before.
- */
+/** Keep the dead binding for one-write replacement; null means the caller must retire it normally. */
 export function keepAbsentPaneBindingForSwap(
   context: AbsentPaneContext,
   owner: AbsentPaneOwner

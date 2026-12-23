@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto'
-import type { Repo } from '../../../../shared/repo-types'
+import type { Repo } from '../../../../shared/repository/repo-types'
 import type { Worktree, DetectedWorktree } from '../../../../shared/worktree/types'
 import type { WorktreeMeta } from '../../../../shared/worktree/meta-types'
 import type { Store } from '../../../persistence/loading-store/store'
-import { mergeWorktreeMetaForWrite } from '../../../persistence/loading-store/worktree-meta-write-normalization'
-import { isWslMoveRepoBlocked } from '../../../persistence/moving-wsl-projects/wsl-move-background-backoff'
-import { getRepoExecutionHostId } from '../../../../shared/execution-host'
+import { mergeWorktreeMetaForWrite } from '../../../persistence/loading-store/worktree-metadata/worktree-meta-write-normalization'
+import { isWslMoveRepoBlocked } from '../../../persistence/moving-wsl-projects/orchestration/wsl-move-background-backoff'
+import { getRepoExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import {
   hostWorktreeTargetForRepo,
   readAllWorktreeMetaForHost,
@@ -14,22 +14,26 @@ import {
 import {
   createWorktreeVisibilitySourceMatcher,
   resolveCustomWorktreeVisibilitySources
-} from '../../../../shared/worktree/visibility-sources'
-import { resolveConfiguredWorktreeBasePaths } from '../../../../shared/worktree/configured-worktree-base-path'
+} from '../../../../shared/worktree/visibility/visibility-sources'
+import { resolveConfiguredWorktreeBasePaths } from '../../../../shared/worktree/paths/configured-worktree-base-path'
 import {
   toDetectedWorktree,
   applyMetadataFallbackVisibility
-} from '../../../../shared/worktree/ownership'
-import { projectWorktreeLineageWithHostPeers } from '../../../worktree-lineage-host-peers'
-import { getProjectHostSetupMetaUpdates } from './worktree-discovery-metadata'
+} from '../../../../shared/worktree/visibility/ownership'
+import { projectWorktreeLineageWithHostPeers } from '../../../workspaces/catalog/worktree-lineage-host-peers'
+import {
+  getProjectHostSetupWorktreeMeta,
+  getWorkspaceOwnershipUpdates
+} from '../../../../shared/project/host-setup/project-host-setup-lookup'
+import { getRepoOwnedWorktreeMeta } from '../../../workspaces/catalog/worktree-metadata-ownership'
+import { readFolderWorkspaceListing } from '../../../workspaces/catalog/folder-workspace-listing'
 import {
   getFolderWorkspaceInstanceIdentity,
   getFolderWorkspaceRootId,
-  isFolderWorkspaceIdForRepo,
   mergeFolderWorkspace
 } from '../folder-workspace-model'
 
-// A project a WSL move is taking still lists, with its repairs projected in memory only.
+// During WSL moves, project repairs stay in memory to avoid mutating the source store.
 function folderMetaWriter(
   store: Store,
   repo: Repo
@@ -39,8 +43,8 @@ function folderMetaWriter(
       store.setWorktreeMeta(hostWorktreeTargetForRepo(worktreeId, repo), updates)
   }
   return (worktreeId, updates) => {
-    const existing = store.getWorktreeMeta(worktreeId)
-    // Nothing persists, so a minted root id would change on every listing; derive it instead.
+    const existing = readWorktreeMetaForHost(store, worktreeId, getRepoExecutionHostId(repo))
+    // Without persistence, derive root identity so repeated listings cannot mint new instances.
     const instanceId =
       existing?.instanceId ??
       (worktreeId === getFolderWorkspaceRootId(repo)
@@ -52,19 +56,13 @@ function folderMetaWriter(
 
 export function listFolderWorkspaces(store: Store, repo: Repo): Worktree[] {
   const writeMeta = folderMetaWriter(store, repo)
-  const rootId = getFolderWorkspaceRootId(repo)
-  const allMeta = store.getAllWorktreeMeta()
-  const ids = Object.keys(allMeta).filter((worktreeId) =>
-    isFolderWorkspaceIdForRepo(repo, worktreeId)
-  )
-  if (!ids.includes(rootId)) {
-    ids.unshift(rootId)
-  }
-
+  const ownerCount = store.getRepoRegistrations?.(repo.id).length ?? 1
+  const { ids, metadata } = readFolderWorkspaceListing(store, repo, ownerCount)
+  const ownership = getProjectHostSetupWorktreeMeta(store.getProjectHostSetups(), repo)
   return ids
     .map((worktreeId) => {
-      const existing = allMeta[worktreeId]
-      const ownershipUpdates = getProjectHostSetupMetaUpdates(store, repo, existing)
+      const existing = getRepoOwnedWorktreeMeta(repo, worktreeId, metadata, ownerCount)
+      const ownershipUpdates = getWorkspaceOwnershipUpdates(ownership, existing)
       const meta =
         existing?.instanceId && Object.keys(ownershipUpdates).length === 0
           ? existing
@@ -77,10 +75,10 @@ export function listFolderWorkspaces(store: Store, repo: Repo): Worktree[] {
       return mergeFolderWorkspace(repo, worktreeId, meta)
     })
     .sort((a, b) => {
-      if (a.id === rootId) {
+      if (a.isMainWorktree) {
         return -1
       }
-      if (b.id === rootId) {
+      if (b.isMainWorktree) {
         return 1
       }
       return (b.createdAt ?? b.lastActivityAt) - (a.createdAt ?? a.lastActivityAt)
@@ -99,28 +97,13 @@ export function buildFolderDetectedWorktrees(store: Store, repo: Repo): Detected
     toDetectedWorktree({
       repo,
       worktree,
-      meta: store.getWorktreeMeta(worktree.id),
+      meta: readWorktreeMetaForHost(store, worktree.id, getRepoExecutionHostId(repo)),
       settings,
       knownOrcaLayouts: [],
       isLegacyRepoForVisibility: true,
       worktreeVisibilitySourceMatcher
     })
   )
-}
-
-export function listVisibleFolderWorkspaces(store: Store, repo: Repo): Worktree[] {
-  const writeMeta = folderMetaWriter(store, repo)
-  return buildFolderDetectedWorktrees(store, repo)
-    .filter((worktree) => worktree.visible)
-    .map((worktree) => {
-      const meta = store.getWorktreeMeta(worktree.id)
-      const ownershipUpdates = getProjectHostSetupMetaUpdates(store, repo, meta)
-      const repairedMeta =
-        meta && Object.keys(ownershipUpdates).length === 0
-          ? meta
-          : writeMeta(worktree.id, ownershipUpdates)
-      return mergeFolderWorkspace(repo, worktree.id, repairedMeta)
-    })
 }
 
 export function buildDisconnectedDetectedWorktrees(
