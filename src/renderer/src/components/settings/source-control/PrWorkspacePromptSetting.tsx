@@ -10,6 +10,7 @@ import { Label } from '../../ui/label'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
 import type { SettingsSearchEntry } from '../search/settings-search'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 type PrWorkspacePromptSettingProps = {
   settings: GlobalSettings
@@ -51,6 +52,7 @@ export function PrWorkspacePromptSetting({
   updateSettings,
   forceVisible = false
 }: PrWorkspacePromptSettingProps): React.JSX.Element {
+  const t = useTranslate()
   const persisted = resolvePrWorkspacePromptTemplate({
     globalTemplate: settings.prWorkspacePromptTemplate
   })
@@ -73,7 +75,7 @@ export function PrWorkspacePromptSetting({
     >
       <div className="space-y-2">
         <Label htmlFor="pr-workspace-prompt-template">
-          {translate('auto.components.settings.PrWorkspacePromptSetting.label', 'Prompt template')}
+          {t('auto.components.settings.PrWorkspacePromptSetting.label', 'Prompt template')}
         </Label>
         <textarea
           id="pr-workspace-prompt-template"
@@ -101,13 +103,13 @@ export function PrWorkspacePromptSetting({
           ))}
         </div>
         <p className="text-[11px] text-muted-foreground">
-          {translate('auto.components.settings.PrWorkspacePromptSetting.preview', 'Preview:')}{' '}
+          {t('auto.components.settings.PrWorkspacePromptSetting.preview', 'Preview:')}{' '}
           <code className="rounded bg-muted px-1 py-0.5 font-mono">
             {buildPrWorkspacePromptPreview(draft)}
           </code>
         </p>
         <p className="text-[11px] text-muted-foreground">
-          {translate(
+          {t(
             'auto.components.settings.PrWorkspacePromptSetting.hint',
             'Leave blank to prefill just the pull request URL. Individual projects can override this in Repository settings.'
           )}

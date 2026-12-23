@@ -5,6 +5,7 @@ import { Label } from '../../ui/label'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
 import type { SettingsSearchEntry } from '../search/settings-search'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 const INTERVAL_CHOICES = [1, 5, 15, 30, 60] as const
 
@@ -31,6 +32,7 @@ export function BackgroundGitFetchSetting({
   updateSettings: (updates: Partial<GlobalSettings>) => void | Promise<void>
   forceVisible?: boolean
 }): JSX.Element {
+  const t = useTranslate()
   const resolved = resolveBackgroundGitFetchSettings(settings.backgroundGitFetch)
 
   return (
@@ -42,13 +44,10 @@ export function BackgroundGitFetchSetting({
       <div className="flex items-center justify-between gap-4">
         <div className="space-y-0.5">
           <Label>
-            {translate(
-              'auto.components.settings.BackgroundGitFetchSetting.title',
-              'Background fetch'
-            )}
+            {t('auto.components.settings.BackgroundGitFetchSetting.title', 'Background fetch')}
           </Label>
           <p className="text-xs text-muted-foreground">
-            {translate(
+            {t(
               'auto.components.settings.BackgroundGitFetchSetting.help',
               'Without this, behind counts read zero even when the remote has moved. Runs only while the window is focused, and skips disconnected SSH hosts.'
             )}
@@ -57,7 +56,7 @@ export function BackgroundGitFetchSetting({
         <button
           role="switch"
           aria-checked={resolved.enabled}
-          aria-label={translate(
+          aria-label={t(
             'auto.components.settings.BackgroundGitFetchSetting.title',
             'Background fetch'
           )}
@@ -81,7 +80,7 @@ export function BackgroundGitFetchSetting({
       {resolved.enabled ? (
         <div className="flex items-center gap-2">
           <Label htmlFor="background-git-fetch-interval" className="text-xs">
-            {translate('auto.components.settings.BackgroundGitFetchSetting.every', 'Every')}
+            {t('auto.components.settings.BackgroundGitFetchSetting.every', 'Every')}
           </Label>
           <select
             id="background-git-fetch-interval"
@@ -99,15 +98,10 @@ export function BackgroundGitFetchSetting({
             {INTERVAL_CHOICES.map((minutes) => (
               <option key={minutes} value={minutes}>
                 {minutes === 1
-                  ? translate(
-                      'auto.components.settings.BackgroundGitFetchSetting.oneMinute',
-                      '1 minute'
-                    )
-                  : translate(
-                      'auto.components.settings.BackgroundGitFetchSetting.manyMinutes',
-                      'minutes',
-                      { minutes }
-                    )}
+                  ? t('auto.components.settings.BackgroundGitFetchSetting.oneMinute', '1 minute')
+                  : t('auto.components.settings.BackgroundGitFetchSetting.manyMinutes', 'minutes', {
+                      minutes
+                    })}
               </option>
             ))}
           </select>

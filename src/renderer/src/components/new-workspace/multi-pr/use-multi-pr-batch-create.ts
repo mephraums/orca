@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { prSelectionKey, togglePrSelection } from '@/lib/pr-batch-selection'
 import { createWorktreesFromPRs, getBatchPrWorktreeSummary } from '@/lib/create-worktrees-from-prs'
 import MultiPrSelectList from './MultiPrSelectList'
@@ -55,6 +55,7 @@ export function useMultiPrBatchCreate({
   onCreated,
   single
 }: MultiPrBatchCreateArgs): MultiPrBatchCreate {
+  const t = useTranslate()
   const { repoId } = cardProps
   const repoPath = cardProps.eligibleRepos.find((repo) => repo.id === repoId)?.path ?? null
   const enabled = targetEnabled && cardProps.selectedRepoIsGit
@@ -81,21 +82,17 @@ export function useMultiPrBatchCreate({
       return
     }
     setBatchCreating(true)
-    try {
-      const result = await createWorktreesFromPRs({
-        items: selectedPrs,
-        repoId,
-        agent,
-        ...(telemetrySource ? { telemetrySource } : {})
-      })
-      if (result.created > 0) {
-        toast.success(getBatchPrWorktreeSummary(result))
-        onCreated()
-      } else {
-        toast.error(getBatchPrWorktreeSummary(result))
-      }
-    } finally {
-      setBatchCreating(false)
+    const result = await createWorktreesFromPRs({
+      items: selectedPrs,
+      repoId,
+      agent,
+      ...(telemetrySource ? { telemetrySource } : {})
+    }).finally(() => setBatchCreating(false))
+    if (result.created > 0) {
+      toast.success(getBatchPrWorktreeSummary(result))
+      onCreated()
+    } else {
+      toast.error(getBatchPrWorktreeSummary(result))
     }
   }, [agent, batchCreating, onCreated, repoId, selectedPrs, telemetrySource])
 
@@ -110,11 +107,8 @@ export function useMultiPrBatchCreate({
   const batchLabel =
     multiPrMode && selectedPrs.length > 0
       ? selectedPrs.length === 1
-        ? translate(
-            'auto.components.NewWorkspaceComposerModal.createOneWorktree',
-            'Create 1 worktree'
-          )
-        : translate(
+        ? t('auto.components.NewWorkspaceComposerModal.createOneWorktree', 'Create 1 worktree')
+        : t(
             'auto.components.NewWorkspaceComposerModal.createCountWorktrees',
             'Create {{count}} worktrees',
             { count: selectedPrs.length }

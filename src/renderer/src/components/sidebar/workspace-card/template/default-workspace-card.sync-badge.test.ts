@@ -51,7 +51,7 @@ const compiled = compileCardTemplate(DEFAULT_WORKSPACE_CARD_TEMPLATE, recordingR
 const isMetaRow = (node: Drawn): boolean => node.props.marker === 'meta-row'
 
 function drawCard(options: {
-  style: 'classic' | 'compact' | 'new'
+  style: 'classic' | 'compact' | 'new' | 'v2'
   detailsRow: boolean
   sync: { ahead: number; behind: number } | null
 }): Drawn[] {
@@ -72,7 +72,7 @@ describe('default workspace card sync badge', () => {
   // Regression: the meta row's presence check ignored the sync badge, so in styles where
   // nothing else fills the row the ahead/behind counts never showed.
   it('mounts the meta row for the sync badge alone in every card style', () => {
-    for (const style of ['classic', 'compact', 'new'] as const) {
+    for (const style of ['classic', 'compact', 'new', 'v2'] as const) {
       for (const detailsRow of [true, false]) {
         const where = `${style}, details row ${detailsRow}`
         const badge = drawCard({ style, detailsRow, sync: { ahead: 2, behind: 3 } }).find(

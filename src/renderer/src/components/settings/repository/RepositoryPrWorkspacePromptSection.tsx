@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { Repo } from '../../../../../shared/repository/repo-types'
 import {
   PR_WORKSPACE_PROMPT_TOKENS,
@@ -8,7 +8,7 @@ import {
 import { Label } from '../../ui/label'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
 import { buildPrWorkspacePromptPreview } from '../source-control/PrWorkspacePromptSetting'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 type RepositoryPrWorkspacePromptSectionProps = {
   repo: Repo
@@ -21,11 +21,15 @@ export function RepositoryPrWorkspacePromptSection({
   updateRepo,
   forceVisible
 }: RepositoryPrWorkspacePromptSectionProps): React.JSX.Element {
+  const t = useTranslate()
   const persisted = repo.prWorkspacePromptTemplate ?? ''
   // Why: keyed by repo so switching projects drops the previous project's unsaved edit.
   const [edit, setEdit] = useState<{ repoId: string; text: string } | null>(null)
   const draft = edit?.repoId === repo.id ? edit.text : persisted
-  const globalTemplate = useAppStore((state) => state.settings?.prWorkspacePromptTemplate)
+  const globalTemplate = useAppStoreKey(
+    'settings',
+    (settings) => settings?.prWorkspacePromptTemplate
+  )
 
   const inheritedTemplate = resolvePrWorkspacePromptTemplate({
     globalTemplate
@@ -41,11 +45,11 @@ export function RepositoryPrWorkspacePromptSection({
 
   return (
     <SearchableSetting
-      title={translate(
+      title={t(
         'auto.components.settings.RepositoryPrWorkspacePromptSection.title',
         'Pull Request Workspace Prompt'
       )}
-      description={translate(
+      description={t(
         'auto.components.settings.RepositoryPrWorkspacePromptSection.description',
         'Project override for the prompt prefilled from a pull request.'
       )}
@@ -54,7 +58,7 @@ export function RepositoryPrWorkspacePromptSection({
       forceVisible={forceVisible}
     >
       <Label className="text-sm font-semibold" htmlFor={`pr-workspace-prompt-${repo.id}`}>
-        {translate(
+        {t(
           'auto.components.settings.RepositoryPrWorkspacePromptSection.title',
           'Pull Request Workspace Prompt'
         )}
@@ -88,21 +92,18 @@ export function RepositoryPrWorkspacePromptSection({
         ))}
       </div>
       <p className="text-[11px] text-muted-foreground">
-        {translate(
-          'auto.components.settings.RepositoryPrWorkspacePromptSection.preview',
-          'Preview:'
-        )}{' '}
+        {t('auto.components.settings.RepositoryPrWorkspacePromptSection.preview', 'Preview:')}{' '}
         <code className="rounded bg-muted px-1 py-0.5 font-mono">
           {buildPrWorkspacePromptPreview(effectiveTemplate)}
         </code>
       </p>
       <p className="text-[11px] text-muted-foreground">
         {draft.trim()
-          ? translate(
+          ? t(
               'auto.components.settings.RepositoryPrWorkspacePromptSection.overridden',
               'Overriding the global template for this project.'
             )
-          : translate(
+          : t(
               'auto.components.settings.RepositoryPrWorkspacePromptSection.inherited',
               'Leave blank to inherit the global template from Settings.'
             )}

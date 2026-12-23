@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/class-names'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { PrimaryWorkspaceBranchCleanup } from '../../../sidebar/workspace-actions/primary-branch/use-primary-workspace-branch-cleanup'
 import {
   RIGHT_SIDEBAR_MERGE_PRIMARY_BUTTON_CLASS,
@@ -29,6 +29,7 @@ export function MergedPrimaryBranchActions({
 }: {
   cleanup: PrimaryWorkspaceBranchCleanup
 }): React.JSX.Element {
+  const t = useTranslate()
   const { actions, deleteLabel, forceNote, returnLabel, running } = cleanup
   const deleteDisabled = running || !actions.deleteBranchAndReturn.enabled
   const returnDisabled = running || !actions.returnToDefault.enabled
@@ -80,7 +81,7 @@ export function MergedPrimaryBranchActions({
                 MERGED_BRANCH_BUTTON_CLASS
               )}
               disabled={running}
-              aria-label={translate(
+              aria-label={t(
                 'auto.components.right.sidebar.HostedReviewActions.branchCleanupMore',
                 'More branch actions'
               )}

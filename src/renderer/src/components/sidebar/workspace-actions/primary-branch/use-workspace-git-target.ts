@@ -6,6 +6,7 @@ import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtim
 /** The worktree owner's git transport, stable across renders; null while the owner is unresolved. */
 export function useWorkspaceGitTarget(worktreeId: string): RuntimeClientTarget | null {
   // Why: select a primitive so the resolver's fresh object doesn't re-render every store update.
+  // oxlint-disable-next-line app-store-performance/no-wildcard-subscription -- owner resolution reads many fields; mounted only for an open menu or merged review.
   const environmentId = useAppStore((s) => {
     const target = tryResolveGitOperationTarget(s, worktreeId)
     return target ? (target.kind === 'local' ? '' : target.environmentId) : null

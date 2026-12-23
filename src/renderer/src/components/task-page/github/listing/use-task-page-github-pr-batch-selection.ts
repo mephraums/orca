@@ -39,6 +39,22 @@ type PrBatchSelectionArgs = {
   updateSettings: (updates: Partial<GlobalSettings>) => Promise<unknown>
 }
 
+async function startPrWorkspaces(items: GitHubWorkItem[]): Promise<BatchPrWorktreeResult> {
+  const results: BatchPrWorktreeResult[] = []
+  // Why: sequential per repo — the batch primitive is itself sequential to avoid branch-collision and terminal-focus races.
+  for (const group of groupPrSelectionByRepo(items)) {
+    results.push(
+      await createWorktreesFromPRs({
+        items: group.items,
+        repoId: group.repoId,
+        launchSource: 'task_page',
+        telemetrySource: 'sidebar'
+      })
+    )
+  }
+  return combineBatchPrWorktreeResults(results)
+}
+
 /** Personal-fork Tasks features: PR multi-select → batch start, and the hide-drafts toggle. */
 export function useTaskPageGitHubPrBatchSelection({
   taskSource,
@@ -110,29 +126,13 @@ export function useTaskPageGitHubPrBatchSelection({
     }
     useAppStore.getState().recordFeatureInteraction('github-tasks')
     setBatchPrStarting(true)
-    try {
-      const results: BatchPrWorktreeResult[] = []
-      // Why: sequential per repo — the batch primitive is itself sequential to avoid branch-collision and terminal-focus races.
-      for (const group of groupPrSelectionByRepo(items)) {
-        results.push(
-          await createWorktreesFromPRs({
-            items: group.items,
-            repoId: group.repoId,
-            launchSource: 'task_page',
-            telemetrySource: 'sidebar'
-          })
-        )
-      }
-      const combined = combineBatchPrWorktreeResults(results)
-      if (combined.created > 0) {
-        toast.success(getBatchPrWorktreeSummary(combined))
-        setSelectedBatchPrs([])
-        setPrMultiSelectActive(false)
-      } else {
-        toast.error(getBatchPrWorktreeSummary(combined))
-      }
-    } finally {
-      setBatchPrStarting(false)
+    const combined = await startPrWorkspaces(items).finally(() => setBatchPrStarting(false))
+    if (combined.created > 0) {
+      toast.success(getBatchPrWorktreeSummary(combined))
+      setSelectedBatchPrs([])
+      setPrMultiSelectActive(false)
+    } else {
+      toast.error(getBatchPrWorktreeSummary(combined))
     }
   }, [batchPrStarting, selectedBatchPrs])
 

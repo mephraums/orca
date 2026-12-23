@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import {
   getTaskPageGitHubPRIconTone,
   isTaskPageGitHubDraftPR
@@ -29,6 +29,7 @@ export default function MultiPrSelectList({
   onToggle: (item: GitHubWorkItem) => void
   onReplaceSelection: (items: GitHubWorkItem[]) => void
 }): React.JSX.Element {
+  const t = useTranslate()
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [items, setItems] = useState<GitHubWorkItem[]>([])
@@ -89,7 +90,7 @@ export default function MultiPrSelectList({
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={translate(
+          placeholder={t(
             'auto.components.new.workspace.MultiPrSelectList.search',
             'Search pull requests...'
           )}
@@ -101,12 +102,12 @@ export default function MultiPrSelectList({
         <div className="flex items-center justify-between gap-2 px-0.5">
           <span className="text-[11px] text-muted-foreground">
             {selectedKeys.size > 0
-              ? translate(
+              ? t(
                   'auto.components.new.workspace.MultiPrSelectList.selectedCount',
                   '{{count}} selected',
                   { count: selectedKeys.size }
                 )
-              : translate(
+              : t(
                   'auto.components.new.workspace.MultiPrSelectList.hint',
                   'Select the pull requests to open'
                 )}
@@ -119,8 +120,8 @@ export default function MultiPrSelectList({
             onClick={() => onReplaceSelection(allReadySelected ? [] : readyItems)}
           >
             {allReadySelected
-              ? translate('auto.components.new.workspace.MultiPrSelectList.clear', 'Clear all')
-              : translate(
+              ? t('auto.components.new.workspace.MultiPrSelectList.clear', 'Clear all')
+              : t(
                   'auto.components.new.workspace.MultiPrSelectList.selectReady',
                   'Select all ready'
                 )}
@@ -141,7 +142,7 @@ export default function MultiPrSelectList({
           <div className="px-3 py-6 text-center text-xs text-destructive">{error}</div>
         ) : items.length === 0 ? (
           <div className="px-3 py-6 text-center text-xs text-muted-foreground">
-            {translate(
+            {t(
               'auto.components.new.workspace.MultiPrSelectList.empty',
               'No open pull requests found.'
             )}

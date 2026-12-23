@@ -3,8 +3,10 @@ import { DropdownMenuItem, DropdownMenuShortcut } from '@/components/ui/dropdown
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useOptionalShortcutLabel } from '@/lib/keyboard/useShortcutLabel'
 import { useTranslate } from '@/i18n/use-translate'
+import { isGitRepoKind } from '../../../../../../shared/repository/repo-kind'
 import type { WorktreeContextMenuModel } from './use-worktree-context-menu-model'
 import { isPrimaryBranchCleanupRow } from './WorktreeContextMenuPrimaryBranchItems'
+import { shouldShowWorktreeContextMenuDeleteShortcut } from './use-worktree-context-menu-delete-shortcut'
 
 export function WorktreeContextMenuDeleteItems({ model }: { model: WorktreeContextMenuModel }) {
   const t = useTranslate()
@@ -18,6 +20,7 @@ export function WorktreeContextMenuDeleteItems({ model }: { model: WorktreeConte
     isMultiContext,
     lineageDescendantCount,
     removesProject,
+    repo,
     worktree
   } = model
   const projectMissing = !isMultiContext && worktree.isMainWorktree && !removesProject
@@ -37,8 +40,8 @@ export function WorktreeContextMenuDeleteItems({ model }: { model: WorktreeConte
             : t('auto.components.sidebar.WorktreeContextMenu.f4475537d8', 'Delete')
   return (
     <>
-      {/* Git cannot remove primary checkouts; keep disabled Delete beside the enabled Remove Project action. */}
-      {!isMultiContext && removesProject ? (
+      {/* Git cannot remove primary checkouts; keep disabled Delete beside the enabled Remove Project action. Folder projects have no checkout. */}
+      {!isMultiContext && removesProject && repo && isGitRepoKind(repo) ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuItem
@@ -81,10 +84,11 @@ export function WorktreeContextMenuDeleteItems({ model }: { model: WorktreeConte
       >
         <Trash2 className="size-3.5" />
         {label}
-        {!removesProject &&
-        !projectMissing &&
-        (!isMultiContext || batchDeleteWorktrees.length > 0) &&
-        deleteShortcut ? (
+        {shouldShowWorktreeContextMenuDeleteShortcut({
+          isMultiContext,
+          worktree,
+          batchDeleteCount: batchDeleteWorktrees.length
+        }) && deleteShortcut ? (
           <DropdownMenuShortcut>{deleteShortcut}</DropdownMenuShortcut>
         ) : null}
       </DropdownMenuItem>
